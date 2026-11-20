@@ -285,11 +285,15 @@ function validRunnerUrl(u) {
   u = String(u || '').trim();
   if (u.length > 600 || !hostAllowed(u) || !detect(u)) return null;
   if (detect(u) === 'garmin' && !/\/session\/[\w.-]+\/token\/[\w.-]+/.test(u)) return null;
+  // COROS: hanya link live (s./live./t.coros.com/<kode>); halaman lain seperti faq.coros.com ditolak.
+  if (detect(u) === 'coros' && !/^https:\/\/(?:s|live|t)\.coros\.com\/[\w-]{3,}/i.test(u)) return null;
   return u;
 }
 
 // Tebak nama pelari dari email: subjek ("Rizal invited you to ...") lalu nama pengirim (kecuali akun otomatis Garmin/COROS).
 function guessName(subject, fromName, email) {
+  const c = String(subject || '').match(/location sharing from\s+(.{2,50}?)\s*$/i); // COROS: "Real-time location sharing from bayukarna"
+  if (c) return cleanName(c[1], '');
   const w = String(subject || '').match(/^\s*Watch\s+(.{2,50}?)(?:['\u2019]s|['\u2019])\s+LiveTrack/i); // "Watch Rizal's LiveTrack"
   if (w) return cleanName(w[1], '');
   const m = String(subject || '').match(/^\s*(.{2,50}?)\s+(?:has\s+)?(?:invited you|wants you|sent you|shared|is sharing|mengundang|membagikan)/i);
