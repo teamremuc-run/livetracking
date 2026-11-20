@@ -5,7 +5,7 @@
 //  - Setelah admin Terima/Tolak, email ditandai TERBACA oleh script ini (maks. 1 menit kemudian).
 //  - Jika email dibaca/dihapus/dilepas labelnya manual di Gmail, otomatis hilang dari antrean.
 // Script Properties (Project Settings):
-//   WORKER_URL    = https://runner-livetrack-workers.rizaldwiputra.workers.dev   (akhiran /api/ingest juga boleh)
+//   WORKER_URL    = https://livetracking.teamremuc.workers.dev   (akhiran /api/ingest juga boleh)
 //   INGEST_SECRET = sama persis dengan secret INGEST_SECRET di Worker
 const LABEL = 'LiveTrack';
 const MAX_THREADS = 50;
