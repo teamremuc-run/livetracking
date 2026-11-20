@@ -25,14 +25,14 @@ Ganti file di repo GitHub (struktur folder sama), commit; Cloudflare build otoma
 `wrangler.jsonc` tidak berubah.
 
 ## Langkah 2 – Buat secret
-Cloudflare Dashboard → Workers & Pages → `runner-livetrack-workers` → Settings → Variables and Secrets → Add → tipe **Secret**:
+Cloudflare Dashboard → Workers & Pages → `livetracking` → Settings → Variables and Secrets → Add → tipe **Secret**:
 - Nama: `INGEST_SECRET`, nilai: teks acak panjang (mis. 32 karakter). Simpan, lalu Deploy.
 (Opsional tapi disarankan: `AUTH_SECRET` untuk token login admin.)
 Via CLI: `npx wrangler secret put INGEST_SECRET`
 
 Uji cepat (harus 201 `queued`, lalu 200 `duplicate` jika diulang):
 ```
-curl -X POST https://runner-livetrack-workers.rizaldwiputra.workers.dev/api/ingest \
+curl -X POST https://livetracking.teamremuc.workers.dev/api/ingest \
   -H "Authorization: Bearer ISI_INGEST_SECRET" -H "Content-Type: application/json" \
   -d '{"liveTrackUrl":"https://livetrack.garmin.com/session/ABC/token/XYZ","subject":"Rizal invited you to watch their LiveTrack activity","senderEmail":"noreply@garmin.com","fromName":"Garmin"}'
 ```
@@ -45,7 +45,7 @@ curl -X POST https://runner-livetrack-workers.rizaldwiputra.workers.dev/api/inge
 ## Langkah 4 – Google Apps Script
 1. script.google.com (akun Gmail yang sama) → New project → tempel isi `Code.gs`.
 2. ⚙ Project Settings → **Script Properties** → tambah:
-   - `WORKER_URL` = `https://runner-livetrack-workers.rizaldwiputra.workers.dev` (akhiran `/api/ingest` juga masih diterima)
+   - `WORKER_URL` = `https://livetracking.teamremuc.workers.dev` (akhiran `/api/ingest` juga masih diterima)
    - `INGEST_SECRET` = sama persis dengan di Worker
 3. Pilih fungsi `processLiveTrackEmails` → Run → beri izin (Review permissions → Advanced → Go to project → Allow).
 4. Triggers (ikon jam) → Add Trigger → `processLiveTrackEmails` · Time-driven · Minutes timer · Every minute → Save.
