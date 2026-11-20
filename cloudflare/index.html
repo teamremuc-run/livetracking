@@ -1,0 +1,1204 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Track Map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+  :root { --bg:#ffffff; --fg:#1b1f24; --muted:#667085; --line:#e4e7ec; --panel:#f8f9fb; --accent:#0b6bcb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --fg:#e8eaee; --muted:#9aa3b2; --line:#2a2f37; --panel:#1b1f26; --accent:#5aa9ff; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #app { display: flex; flex-direction: column; height: 100%; }
+  #map { flex: 1 1 55%; min-height: 220px; }
+  #side { flex: 1 1 45%; overflow: auto; border-top: 1px solid var(--line); background: var(--panel); padding: 12px 16px; }
+  @media (min-width: 820px) {
+    #app { flex-direction: row-reverse; }
+    #map { flex: 1 1 auto; }
+    #side { flex: 0 0 360px; border-top: 0; border-right: 1px solid var(--line); }
+  }
+  h1 { font-size: 16px; margin: 0 0 10px; }
+  form { display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 10px; }
+  input, button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 8px 10px; }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; color: var(--muted); font-size: 13px; }
+  .runner { display: grid; grid-template-columns: 14px 1fr auto; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 4px; }
+  .name { font-weight: 600; }
+  .stats { grid-column: 2 / 3; color: var(--muted); font-size: 13px; }
+  .badge { font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); height: fit-content; }
+  .badge.live { color: #067647; border-color: #067647; }
+  .badge.error, .badge.unsupported { color: #b42318; border-color: #b42318; }
+  .badge.stale { color: #b54708; border-color: #b54708; background: #fffaeb; font-weight: 600; }
+  .stats .old { color: #b54708; font-weight: 600; }
+  .runner.isstale { background: rgba(247,144,9,.10); }
+  .pin.old { opacity: .45; filter: grayscale(.6); }
+  .alert { background: #fffaeb; border: 1px solid #b54708; color: #93370d; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; font-size: 13px; }
+  #eventbox { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 13px; }
+  #eventbox .evline { margin-bottom: 6px; }
+  #eventbox .evline b { font-weight: 600; }
+  #eventbox .running { color: #067647; }
+  #eventbox form { display: flex; gap: 6px; margin: 6px 0; }
+  #eventbox form input { flex: 1; min-width: 0; }
+  #eventbox select { max-width: 100%; }
+  .rm { grid-column: 3; background: none; border: 0; color: var(--muted); padding: 0 4px; justify-self: end; }
+  .msg { grid-column: 2 / 4; color: #b42318; font-size: 12px; }
+  .empty { color: var(--muted); padding: 16px 0; }
+  #toggle { position: fixed; top: 10px; right: 10px; z-index: 1200; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+  #app.maponly #side { display: none; }
+  .leaflet-tooltip.rlabel { font-weight: 600; background: var(--bg); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 4px; padding: 1px 6px; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  .leaflet-tooltip-top.rlabel::before { border-top-color: var(--line); }
+  .runner.open .name { text-decoration: underline; }
+  .detail { grid-column: 1 / 4; background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+    padding: 8px 10px; font-size: 12.5px; cursor: default; }
+  .detail .kv { display: grid; grid-template-columns: 118px 1fr; gap: 2px 8px; }
+  .detail .k { color: var(--muted); }
+  .detail .v { word-break: break-all; }
+  .detail h4 { margin: 10px 0 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .detail pre { margin: 0; max-height: 170px; overflow: auto; font: 11.5px/1.35 ui-monospace, Menlo, Consolas, monospace;
+    background: var(--panel); padding: 6px; border-radius: 4px; white-space: pre-wrap; word-break: break-all; }
+  details#io { margin: 0 0 10px; }
+  details#io summary { cursor: pointer; color: var(--accent); margin-bottom: 8px; }
+  details#io textarea { width: 100%; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; background: var(--bg);
+    color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-bottom: 8px; resize: vertical; }
+  .pin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5);
+    color: #fff; font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: center; }
+  .locbtn { width: 38px; height: 38px; padding: 0; display: flex; align-items: center; justify-content: center;
+    background: var(--bg); color: var(--muted); border: 2px solid rgba(0,0,0,.3); border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+  .locbtn.busy { color: var(--accent); animation: locpulse 1s infinite; }
+  .locbtn.active { color: var(--accent); }
+  @keyframes locpulse { 50% { opacity: .35; } }
+  .leaflet-bottom.leaflet-right .leaflet-control.locwrap { margin-bottom: 18px; margin-right: 10px; }
+  .me { width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(26,115,232,.35), 0 1px 4px rgba(0,0,0,.5); }
+  #toast { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 1300; max-width: 90%; background: #1b1f24; color: #fff;
+    padding: 8px 14px; border-radius: 8px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.4); display: none; }
+  [hidden] { display: none !important; }
+  .authbox { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+  .authbox .who { flex: 1; }
+  form#login { margin-bottom: 10px; }
+  .acts { grid-column: 3; display: flex; gap: 2px; align-items: center; justify-self: end; }
+  .ico { background: none; border: 0; padding: 2px 4px; font-size: 15px; line-height: 1; color: var(--muted); }
+  .ico.off { opacity: .35; }
+  .ico:disabled { opacity: .25; cursor: default; }
+  input.cpick { width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; }
+  .rank { font-weight: 700; color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
+  .progress { grid-column: 2 / 4; color: var(--muted); font-size: 12.5px; }
+  details#gpx, details#io { margin: 0 0 10px; }
+  details#gpx summary { cursor: pointer; color: var(--accent); margin-bottom: 8px; }
+  .route { display: grid; grid-template-columns: 14px 1fr auto; gap: 2px 10px; padding: 6px 0; border-bottom: 1px solid var(--line); align-items: center; }
+  .route .rname { cursor: pointer; }
+  .route .tag { font-size: 11px; color: var(--accent); }
+  .route .acts { grid-column: 3; }
+  .leaflet-popup-content { margin: 8px 10px; font-size: 12.5px; }
+
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map"></div>
+  <div id="side">
+    <h1>Live Track Map</h1>
+    <div class="authbox">
+      <span class="who" id="who">Tamu (hanya melihat)</span>
+      <button id="login-toggle" type="button">Login admin</button>
+      <button id="logout" type="button" hidden>Keluar</button>
+    </div>
+    <form id="login" hidden autocomplete="on">
+      <input id="lg-user" placeholder="User" autocomplete="username" autocapitalize="none" required>
+      <input id="lg-pass" type="password" placeholder="Password" autocomplete="current-password" required>
+      <button class="primary" type="submit">Masuk</button>
+    </form>
+    <form id="add" hidden>
+      <input id="name" placeholder="Nama pelari (opsional)" autocomplete="off">
+      <input id="url" placeholder="Tempel link livetrack.garmin.com / s.coros.com" autocomplete="off" required>
+      <button class="primary" type="submit">Tambah pelari</button>
+    </form>
+    <div id="eventbox">
+      <div class="evline" id="evline"></div>
+      <form id="event-start" hidden>
+        <input id="ev-name" placeholder="Nama event, mis. Jakarta 30 Jam" maxlength="60" autocomplete="off">
+        <button class="primary" type="submit">Mulai event</button>
+      </form>
+      <div class="row" style="margin:0">
+        <button id="ev-end" type="button" hidden>Akhiri event</button>
+        <label id="ev-pick-wrap" hidden>Event lalu
+          <select id="ev-pick"></select>
+        </label>
+        <button id="ev-back" type="button" hidden>Kembali ke live</button>
+        <button id="ev-del" type="button" hidden>Hapus arsip</button>
+      </div>
+      <div id="arch" hidden>
+        <div id="arch-sum" class="evline"></div>
+        <div class="row" style="margin:4px 0">
+          <button id="rp-play" type="button">▶ Putar ulang</button>
+          <select id="rp-speed" title="Kecepatan putar ulang">
+            <option value="60">60×</option><option value="300" selected>300×</option>
+            <option value="1800">1.800×</option><option value="7200">7.200×</option>
+          </select>
+          <span id="rp-clock"></span>
+        </div>
+        <input id="rp-slider" type="range" min="0" max="1000" value="1000" style="width:100%">
+        <div class="row" style="margin:6px 0 0">
+          <button id="ev-link" type="button">Salin link event</button>
+        </div>
+        <div class="row" id="ev-export" style="margin:6px 0 0" hidden>
+          <span>Ekspor:</span>
+          <select id="ex-runner"></select>
+          <select id="ex-fmt"><option value="gpx">GPX</option><option value="csv">CSV</option><option value="json">JSON</option></select>
+          <button id="ex-go" type="button">Unduh</button>
+          <button id="ex-all" type="button">Semua pelari (JSON)</button>
+        </div>
+      </div>
+    </div>
+    <div class="row">
+      <label id="interval-wrap" hidden>Refresh (semua pengguna)
+        <select id="interval">
+          <option value="10">10 dtk</option>
+          <option value="15">15 dtk</option>
+          <option value="30" selected>30 dtk</option>
+          <option value="60">60 dtk</option>
+        </select>
+      </label>
+      <button id="fit" type="button">Lihat semua</button>
+      <button id="pause" type="button">Jeda</button>
+    </div>
+    <details id="gpx">
+      <summary>Rute GPX</summary>
+      <div id="gpx-admin" class="row" hidden>
+        <label title="Jika dimatikan, rute tidak tampil di peta dan tidak dipakai mengurutkan pelari (untuk semua pengguna)"><input type="checkbox" id="gpx-use"> Pakai rute GPX</label>
+        <button id="gpx-btn" type="button" class="primary">Unggah file GPX</button>
+        <input id="gpx-file" type="file" accept=".gpx,.xml,application/gpx+xml,text/xml" multiple hidden>
+      </div>
+      <div id="gpx-list"></div>
+    </details>
+    <details id="pend" hidden>
+      <summary>Antrean dari email (<span id="pend-n">0</span>)</summary>
+      <div id="pend-list"></div>
+    </details>
+    <details id="io" hidden>
+      <summary>Impor / ekspor JSON (admin)</summary>
+      <textarea id="json" rows="7" spellcheck="false" placeholder='{"runners":[{"name":"Budi","url":"https://livetrack.garmin.com/session/.../token/..."},{"name":"Sari","url":"https://s.coros.com/..."}]}'></textarea>
+      <div class="row">
+        <button id="imp-text" type="button" class="primary">Impor dari teks</button>
+        <button id="imp-file" type="button">Impor dari file</button>
+        <button id="exp-file" type="button">Ekspor (unduh)</button>
+        <button id="exp-copy" type="button">Salin JSON</button>
+      </div>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+      <div id="iomsg" class="row"></div>
+    </details>
+    <div id="list"></div>
+  </div>
+  <button id="toggle" type="button" title="Tampilkan hanya peta">Sembunyikan panel</button>
+</div>
+
+<div id="toast" role="status"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<!--PARSE-->
+<script>
+(function () {
+  var AUTHKEY = 'ltm.auth.v1', TRAILKEY = 'ltm.trail.v1';
+  var MAX_POINTS = 3000, ROUTE_OFF = 1500;
+
+  var map = L.map('map', { preferCanvas: true }).setView([-2.5, 118], 5);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+
+  var runners = [], routes = [], primaryId = null, isAdmin = false;
+  var gpxOn = true, routeMeta = []; // gpxOn: diatur admin; bila mati, rute tidak digambar & tidak dipakai mengurutkan pelari
+  var timer = null, paused = false, autoFit = true, serverInterval = 30;
+  var eventInfo = null, eventList = [], viewing = null;
+  var auth = { token: '', exp: 0 };
+  var trailPref = {};
+  try { var a0 = JSON.parse(localStorage.getItem(AUTHKEY) || 'null'); if (a0 && a0.token && a0.exp > Date.now()) auth = a0; } catch (e) { /* abaikan */ }
+  try { trailPref = JSON.parse(localStorage.getItem(TRAILKEY) || '{}') || {}; } catch (e) { trailPref = {}; }
+  function saveAuth() { try { if (auth.token) localStorage.setItem(AUTHKEY, JSON.stringify(auth)); else localStorage.removeItem(AUTHKEY); } catch (e) { /* abaikan */ } }
+  function saveTrail() { try { localStorage.setItem(TRAILKEY, JSON.stringify(trailPref)); } catch (e) { /* abaikan */ } }
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  var toastT = null;
+  function toast(msg) {
+    var t = $('toast');
+    t.textContent = msg; t.style.display = 'block';
+    clearTimeout(toastT); toastT = setTimeout(function () { t.style.display = 'none'; }, 5000);
+  }
+
+  // ---- Warna acak (menghindari warna yang mirip dengan pelari/rute lain) ----
+  function hslToHex(h, s, l) {
+    s /= 100; l /= 100;
+    var a = s * Math.min(l, 1 - l);
+    function f(n) { var k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1))); }
+    return '#' + [f(0), f(8), f(4)].map(function (x) { return (x < 16 ? '0' : '') + x.toString(16); }).join('');
+  }
+  function hexHue(hex) {
+    var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
+    if (!m) return null;
+    var r = parseInt(m[1], 16) / 255, g = parseInt(m[2], 16) / 255, b = parseInt(m[3], 16) / 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    if (!d) return null;
+    var h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h *= 60; if (h < 0) h += 360;
+    return h;
+  }
+  function randomColor() {
+    var used = [];
+    runners.concat(routes).forEach(function (x) { var h = hexHue(x.color); if (h !== null) used.push(h); });
+    var best = Math.random() * 360, bestScore = -1;
+    for (var i = 0; i < 24; i++) {
+      var h = Math.random() * 360, score = 360;
+      used.forEach(function (u) { var d = Math.abs(h - u); d = Math.min(d, 360 - d); if (d < score) score = d; });
+      if (score > bestScore) { bestScore = score; best = h; }
+    }
+    return hslToHex(best, 65 + Math.random() * 20, 40 + Math.random() * 8);
+  }
+
+  function hav(a, b) {
+    var R = 6371000, toR = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * toR, dLon = (b.lon - a.lon) * toR;
+    var s = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * R * Math.asin(Math.sqrt(s));
+  }
+  // Titik terakhir dengan detail (dari /api/live); cadangan: titik terakhir pada garis.
+  function lastOf(r) { return r.last || r.points[r.points.length - 1]; }
+  function fmtPace(speed) {
+    if (!speed || speed < 0.3) return '-';
+    var s = 1000 / speed, m = Math.floor(s / 60), r = Math.round(s % 60);
+    if (r === 60) { m++; r = 0; }
+    return m + ':' + (r < 10 ? '0' : '') + r + ' /km';
+  }
+  function ago(t) {
+    if (!t) return '';
+    var s = Math.max(0, Math.round((Date.now() - t) / 1000));
+    if (s < 60) return s + ' dtk lalu';
+    if (s < 3600) return Math.round(s / 60) + ' mnt lalu';
+    return Math.round(s / 3600) + ' jam lalu';
+  }
+  var STALE_MS = 5 * 60000; // tidak ada titik baru > 5 menit = ditandai
+  function lastAge(r) {
+    var last = lastOf(r);
+    return last && last.t ? Date.now() - last.t : 0;
+  }
+  function isStale(r) { return r.status === 'live' && lastAge(r) > STALE_MS; }
+  function fmtGap(ms) {
+    var m = Math.floor(ms / 60000);
+    if (m < 60) return m + ' mnt';
+    return Math.floor(m / 60) + ' j ' + (m % 60) + ' mnt';
+  }
+  function fmtTime(t) { return t ? new Date(t).toLocaleString('id-ID') : '-'; }
+  function json(o) {
+    var s;
+    try { s = JSON.stringify(o, null, 2); } catch (e) { s = String(o); }
+    if (s === undefined) s = '(tidak ada)';
+    return s.length > 4000 ? s.slice(0, 4000) + '\n... (dipotong)' : s;
+  }
+
+  // ---- API ke Worker ----
+  function logout(silent) {
+    auth = { token: '', exp: 0 }; saveAuth(); isAdmin = false;
+    updateAuthUI(); render(); renderRoutes();
+    if (!silent) toast('Anda keluar dari mode admin');
+  }
+  async function api(path, body) {
+    var opt = { headers: {} };
+    if (auth.token) opt.headers.Authorization = 'Bearer ' + auth.token;
+    if (body !== undefined) { opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    var res = await fetch(path, opt);
+    var data = null;
+    try { data = await res.json(); } catch (e) { /* abaikan */ }
+    if (!res.ok) {
+      if (res.status === 401 && auth.token && path !== '/api/login') { logout(true); throw new Error('Sesi admin berakhir, silakan login lagi'); }
+      throw new Error((data && data.error) || ('HTTP ' + res.status));
+    }
+    return data;
+  }
+
+  // ---- Penanda dan garis jejak pelari (hanya garis, tanpa titik) ----
+  function makeIcon(r) {
+    var d = el('div', 'pin', (r.name || '?').trim().charAt(0).toUpperCase());
+    d.style.background = r.color;
+    return L.divIcon({ className: '', html: d, iconSize: [26, 26], iconAnchor: [13, 13] });
+  }
+  function ensureLine(r) {
+    if (!r.line) r.line = L.polyline([], { color: r.color, weight: 4, opacity: 0.85 }).addTo(map);
+  }
+  function ensureMarker(r, last) {
+    if (r.marker) return;
+    r.marker = L.marker([last.lat, last.lon], { icon: makeIcon(r), zIndexOffset: 500 }).addTo(map);
+    r.marker.bindTooltip(r.name || 'Pelari', { permanent: true, direction: 'top', offset: [0, -14], className: 'rlabel' });
+  }
+  function setTrailVisible(r) {
+    var l = r.line;
+    if (!l) return;
+    if (r.trail) { if (!map.hasLayer(l)) l.addTo(map); }
+    else if (map.hasLayer(l)) map.removeLayer(l);
+  }
+
+  // Garis jejak: daftar {t,lat,lon} yang sudah diringkas server; titik terbaru dari /api/live ditambahkan di ujungnya.
+  function pushPoint(r, p) {
+    var lp = r.points[r.points.length - 1];
+    if (lp && lp.t >= p.t) return;
+    r.points.push({ t: p.t, lat: p.lat, lon: p.lon });
+    if (r.points.length > MAX_POINTS) r.points = r.points.filter(function (_, i) { return i % 2 === 0 || i > r.points.length - 500; });
+  }
+  // Putar ulang (arsip): posisi tiap pelari pada waktu T, diinterpolasi dari garis yang tersimpan.
+  var replayT = null, replayTimer = null, tMin = 0, tMax = 0;
+  function posAt(r, T) {
+    var p = r.points, n = p.length;
+    if (!n || T < p[0].t) return null;
+    if (T >= p[n - 1].t) return { lat: p[n - 1].lat, lon: p[n - 1].lon, idx: n - 1 };
+    var lo = 0, hi = n - 1;
+    while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (p[mid].t <= T) lo = mid; else hi = mid; }
+    var f = (T - p[lo].t) / ((p[hi].t - p[lo].t) || 1);
+    return { lat: p[lo].lat + (p[hi].lat - p[lo].lat) * f, lon: p[lo].lon + (p[hi].lon - p[lo].lon) * f, idx: lo };
+  }
+  function drawAt(r, T) {
+    var pos = posAt(r, T);
+    r.drawKey = null;
+    if (!pos) {
+      r.line.setLatLngs([]);
+      if (r.marker && map.hasLayer(r.marker)) map.removeLayer(r.marker);
+      return;
+    }
+    var ll = [];
+    for (var i = 0; i <= pos.idx; i++) ll.push([r.points[i].lat, r.points[i].lon]);
+    ll.push([pos.lat, pos.lon]);
+    r.line.setLatLngs(ll);
+    ensureMarker(r, pos);
+    if (!map.hasLayer(r.marker)) r.marker.addTo(map);
+    r.marker.setLatLng([pos.lat, pos.lon]);
+    setTrailVisible(r);
+  }
+  function fmtElapsed(ms) {
+    var m = Math.max(0, Math.floor(ms / 60000));
+    return 'T+' + Math.floor(m / 60) + ':' + (m % 60 < 10 ? '0' : '') + (m % 60);
+  }
+  function setReplay(frac) {
+    replayT = tMin + frac * (tMax - tMin);
+    $('rp-slider').value = String(Math.round(frac * 1000));
+    $('rp-clock').textContent = fmtElapsed(replayT - tMin) + ' · ' + new Date(replayT).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    runners.forEach(draw);
+  }
+  function stopReplay() {
+    clearInterval(replayTimer); replayTimer = null;
+    $('rp-play').textContent = '▶ Putar ulang';
+  }
+  function playReplay() {
+    if (replayTimer) { stopReplay(); return; }
+    if (!(tMax > tMin)) return;
+    var cur = replayT === null || replayT >= tMax ? tMin : replayT;
+    var speed = +$('rp-speed').value;
+    $('rp-play').textContent = '⏸ Jeda';
+    var last = Date.now();
+    replayTimer = setInterval(function () {
+      var now = Date.now(); cur += (now - last) * speed; last = now;
+      if (cur >= tMax) { cur = tMax; setReplay(1); stopReplay(); return; }
+      setReplay((cur - tMin) / (tMax - tMin));
+    }, 150);
+  }
+  function dimMarker(r) {
+    var pin = r.marker && r.marker.getElement() && r.marker.getElement().querySelector('.pin');
+    if (pin) pin.classList.toggle('old', isStale(r));
+  }
+  function draw(r) {
+    ensureLine(r);
+    if (viewing && replayT !== null) { drawAt(r, replayT); return; }
+    var last = lastOf(r);
+    var key = r.points.length + ':' + (last && last.t);
+    if (r.drawKey !== key) {
+      r.line.setLatLngs(r.points.map(function (p) { return [p.lat, p.lon]; }));
+      r.drawKey = key;
+    }
+    if (last) {
+      ensureMarker(r, last);
+      r.marker.setLatLng([last.lat, last.lon]);
+    }
+    dimMarker(r);
+    setTrailVisible(r);
+  }
+  function eraseRunner(r) {
+    [r.line, r.marker].forEach(function (l) { if (l && map.hasLayer(l)) map.removeLayer(l); });
+  }
+
+  function fitAll() {
+    var b = [];
+    runners.forEach(function (r) { r.points.forEach(function (p) { b.push([p.lat, p.lon]); }); });
+    if (!b.length) routes.forEach(function (rt) { (rt.segs || []).forEach(function (s) { s.forEach(function (p) { b.push(p); }); }); });
+    if (b.length) map.fitBounds(b, { padding: [40, 40], maxZoom: 17 });
+  }
+
+  // ---- Rute GPX: gambar, indeks jarak, dan urutan pelari ----
+  function hasLoadedRoute(rt) { return rt && rt.segs; }
+  function primaryRoute() {
+    var rt = routes.filter(function (x) { return x.id === primaryId && hasLoadedRoute(x); })[0];
+    return rt || routes.filter(hasLoadedRoute)[0] || null;
+  }
+  function drawRoute(rt) {
+    if (rt.layer) map.removeLayer(rt.layer);
+    var g = L.layerGroup();
+    rt.segs.forEach(function (seg) {
+      var pl = L.polyline(seg, { color: rt.color, weight: 5, opacity: 0.65, dashArray: '10 8', interactive: false });
+      g.addLayer(pl);
+    });
+    var first = rt.segs[0][0], lastSeg = rt.segs[rt.segs.length - 1], end = lastSeg[lastSeg.length - 1];
+    g.addLayer(L.circleMarker(first, { radius: 7, color: '#fff', weight: 2, fillColor: '#16a34a', fillOpacity: 1 }).bindTooltip('Start · ' + rt.name));
+    g.addLayer(L.circleMarker(end, { radius: 7, color: '#fff', weight: 2, fillColor: '#111827', fillOpacity: 1 }).bindTooltip('Finish · ' + rt.name));
+    (rt.wpts || []).forEach(function (w) {
+      var m = L.circleMarker([w.lat, w.lon], { radius: 4, color: '#fff', weight: 1, fillColor: '#6b7280', fillOpacity: 1 });
+      if (w.name) m.bindTooltip(w.name);
+      g.addLayer(m);
+    });
+    g.addTo(map);
+    g.eachLayer(function (l) { if (l.bringToBack && l instanceof L.Polyline && !(l instanceof L.CircleMarker)) l.bringToBack(); });
+    rt.layer = g; rt.flat = null;
+  }
+  function routeIndex(rt) {
+    if (rt.flat) return rt.flat;
+    var pts = [], cum = [], d = 0;
+    rt.segs.forEach(function (seg) {
+      seg.forEach(function (p) {
+        if (pts.length) d += hav({ lat: pts[pts.length - 1][0], lon: pts[pts.length - 1][1] }, { lat: p[0], lon: p[1] });
+        pts.push(p); cum.push(d);
+      });
+    });
+    rt.flat = { pts: pts, cum: cum, total: d };
+    return rt.flat;
+  }
+  // Posisi pelari diproyeksikan ke titik terdekat pada rute -> jarak tempuh di sepanjang rute.
+  function progressOn(rt, lat, lon) {
+    var f = routeIndex(rt), best = Infinity, bestD = 0, k = Math.cos(lat * Math.PI / 180), M = 111320;
+    for (var i = 0; i < f.pts.length - 1; i++) {
+      var ax = (f.pts[i][1] - lon) * k * M, ay = (f.pts[i][0] - lat) * M;
+      var bx = (f.pts[i + 1][1] - lon) * k * M, by = (f.pts[i + 1][0] - lat) * M;
+      var dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+      var t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+      var px = ax + t * dx, py = ay + t * dy, d2 = px * px + py * py;
+      if (d2 < best) { best = d2; bestD = f.cum[i] + t * (f.cum[i + 1] - f.cum[i]); }
+    }
+    var scale = rt.km > 0 && f.total > 0 ? (rt.km * 1000) / f.total : 1;
+    return { along: bestD * scale, off: Math.sqrt(best), total: rt.km > 0 ? rt.km * 1000 : f.total };
+  }
+  // Urutan: jika ada rute GPX, pelari diurutkan dari yang paling jauh menempuh rute; tanpa rute, urutan penambahan.
+  function ranked() {
+    if (viewing) return runners.slice().sort(function (a, b) { return ((b.km || 0) - (a.km || 0)) || (a.order - b.order); });
+    var rt = primaryRoute();
+    if (!rt) { runners.forEach(function (r) { r.prog = null; }); return runners.slice(); }
+    runners.forEach(function (r) {
+      var last = lastOf(r);
+      if (!last) { r.prog = null; return; }
+      var key = last.lat + ',' + last.lon + '|' + rt.id;
+      if (r.progKey !== key) { r.progKey = key; r.prog = progressOn(rt, last.lat, last.lon); }
+    });
+    function score(r) { return r.prog && r.prog.off <= ROUTE_OFF ? r.prog.along : -1; }
+    return runners.slice().sort(function (a, b) { return (score(b) - score(a)) || (a.order - b.order); });
+  }
+
+  // ---- Panel detail ----
+  function buildDetail(r, last) {
+    var d = el('div', 'detail');
+    d.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    var kv = el('div', 'kv');
+    function add(k, v) { kv.appendChild(el('div', 'k', k)); kv.appendChild(el('div', 'v', v)); }
+    var first = r.points[0]; // t dalam ms
+    add('Status', r.status + (r.message ? ' — ' + r.message : ''));
+    add('Sumber', r.src === 'garmin' ? 'Garmin LiveTrack' : r.src === 'coros' ? 'COROS' : '-');
+    if (isAdmin && r.url) add('Link', r.url);
+    if (r.note) add('Catatan', r.note);
+    add('Titik tersimpan di server', String(r.count || 0));
+    add('Diperbarui server', fmtTime(r.fetchedAt));
+    if (last) {
+      add('Posisi', last.lat.toFixed(6) + ', ' + last.lon.toFixed(6));
+      add('Titik pertama', fmtTime(first && first.t));
+      add('Titik terakhir', fmtTime(last.t) + (last.t ? ' (' + ago(last.t) + ')' : ''));
+      add('Kecepatan', last.speed === null || last.speed === undefined ? '-' :
+        last.speed.toFixed(2) + ' m/s · ' + (last.speed * 3.6).toFixed(1) + ' km/jam · ' + fmtPace(last.speed));
+      add('Detak jantung', last.hr ? Math.round(last.hr) + ' bpm' : '-');
+      add('Ketinggian', last.alt === null || last.alt === undefined ? '-' : Math.round(last.alt) + ' m');
+      add('Jarak dari perangkat', last.dist ? (last.dist / 1000).toFixed(3) + ' km' : '-');
+      add('Jarak total', (r.km || 0).toFixed(3) + ' km');
+      if (r.prog) add('Posisi di rute', r.prog.off > ROUTE_OFF ? 'di luar rute (' + (r.prog.off / 1000).toFixed(1) + ' km dari jalur)' :
+        (r.prog.along / 1000).toFixed(2) + ' dari ' + (r.prog.total / 1000).toFixed(2) + ' km');
+    }
+    d.appendChild(kv);
+    if (r.sum && r.sum.hourly && r.sum.hourly.length) {
+      d.appendChild(el('h4', null, 'Jarak per jam (km)'));
+      var bars = el('div'); bars.style.cssText = 'display:flex;align-items:flex-end;gap:2px;height:48px';
+      var mx = Math.max.apply(null, r.sum.hourly) || 1;
+      r.sum.hourly.forEach(function (km, i) {
+        var b = el('div'); b.title = 'Jam ke-' + (i + 1) + ': ' + km.toFixed(2) + ' km';
+        b.style.cssText = 'flex:1;min-width:2px;background:' + r.color + ';height:' + Math.max(2, Math.round(km / mx * 100)) + '%';
+        bars.appendChild(b);
+      });
+      d.appendChild(bars);
+    }
+    if (last) {
+      var a = el('a', null, 'Buka posisi di Google Maps');
+      a.href = mapsUrl(last); a.target = '_blank'; a.rel = 'noopener';
+      a.style.display = 'inline-block'; a.style.marginTop = '6px';
+      d.appendChild(a);
+    }
+    return d;
+  }
+  function mapsUrl(p) { return 'https://www.google.com/maps/search/?api=1&query=' + p.lat + ',' + p.lon; }
+
+  function ico(text, title, fn, cls) {
+    var b = el('button', 'ico' + (cls ? ' ' + cls : ''), text);
+    b.type = 'button'; b.title = title;
+    b.addEventListener('click', function (ev) { ev.stopPropagation(); fn(b); });
+    return b;
+  }
+
+  function render() {
+    var list = $('list');
+    list.textContent = '';
+    if (cfgError) { list.appendChild(el('div', 'msg', cfgError)); return; }
+    if (!runners.length) { list.appendChild(el('div', 'empty', isAdmin ? 'Belum ada pelari. Tempel link live track di atas.' : 'Belum ada pelari yang didaftarkan admin.')); return; }
+    var hasRoute = !!primaryRoute();
+    var stale = runners.filter(isStale);
+    if (stale.length) {
+      var al = el('div', 'alert', '⚠ ' + stale.length + ' pelari tidak mengirim titik > 5 menit: ' +
+        stale.map(function (r) { return (r.name || 'Pelari') + ' (' + fmtGap(lastAge(r)) + ')'; }).join(', '));
+      list.appendChild(al);
+    }
+    ranked().forEach(function (r, idx) {
+      var last = lastOf(r);
+      var row = el('div', 'runner');
+      var dot = el('div', 'dot'); dot.style.background = r.color;
+      var head = el('div');
+      if (hasRoute || viewing) head.appendChild(el('span', 'rank', '#' + (idx + 1)));
+      head.appendChild(el('span', 'name', r.name || 'Pelari'));
+      var st = isStale(r);
+      var badge = el('span', 'badge ' + r.status, r.status === 'live' ? 'live' : r.status === 'ended' ? 'selesai' : r.status === 'waiting' ? 'menunggu' : r.status === 'unsupported' ? 'tidak didukung' : 'error');
+      badge.style.marginLeft = '8px'; head.appendChild(badge);
+      if (st) {
+        var sb = el('span', 'badge stale', '⚠ diam ' + fmtGap(lastAge(r)));
+        sb.title = 'Titik terakhir diterima ' + fmtTime(last && last.t) + '. Posisi di peta sudah usang.';
+        sb.style.marginLeft = '6px'; head.appendChild(sb);
+        row.className += ' isstale';
+      }
+
+      var acts = el('div', 'acts');
+      var maps = ico('📍', 'Buka lokasi pelari di Google Maps', function () { if (last) window.open(mapsUrl(last), '_blank', 'noopener'); });
+      if (!last) maps.disabled = true;
+      acts.appendChild(maps);
+      acts.appendChild(ico('👣', r.trail ? 'Sembunyikan jejak' : 'Tampilkan jejak', function () {
+        r.trail = !r.trail; trailPref[r.id] = r.trail; saveTrail(); setTrailVisible(r); render();
+      }, r.trail ? '' : 'off'));
+      if (isAdmin) {
+        var cp = el('input', 'cpick'); cp.type = 'color'; cp.value = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#e6194b'; cp.title = 'Warna pelari';
+        cp.addEventListener('click', function (ev) { ev.stopPropagation(); });
+        cp.addEventListener('change', function () { adminOp({ op: 'updateRunner', id: r.id, color: cp.value }); });
+        acts.appendChild(cp);
+        acts.appendChild(ico('✎', 'Ubah nama / link', function () { editRunner(r); }));
+        acts.appendChild(ico('✕', 'Hapus pelari', function () {
+          if (confirm('Hapus pelari "' + r.name + '"?')) adminOp({ op: 'removeRunner', id: r.id });
+        }));
+      }
+      row.appendChild(dot); row.appendChild(head); row.appendChild(acts);
+
+      var parts = [];
+      if (last) {
+        parts.push((r.km || 0).toFixed(2) + ' km');
+        parts.push(fmtPace(last.speed));
+        if (last.hr) parts.push(Math.round(last.hr) + ' bpm');
+        if (last.alt !== null && last.alt !== undefined) parts.push(Math.round(last.alt) + ' m');
+        if (last.t && !st) parts.push(ago(last.t));
+      }
+      if (viewing && r.sum) {
+        parts = [(r.km || 0).toFixed(2) + ' km'];
+        if (r.sum.firstT && r.sum.lastT > r.sum.firstT) {
+          var dur = r.sum.lastT - r.sum.firstT;
+          parts.push(fmtGap(dur));
+          if (r.km > 0.05) parts.push(fmtPace(r.km * 1000 / (dur / 1000)));
+        }
+      }
+      var statsEl = el('div', 'stats', parts.join(' · '));
+      if (st) {
+        var oldEl = el('span', 'old', 'data terakhir ' + fmtGap(lastAge(r)) + ' lalu');
+        if (parts.length) statsEl.appendChild(document.createTextNode(' · '));
+        statsEl.appendChild(oldEl);
+      }
+      row.appendChild(statsEl);
+      if (hasRoute && r.prog) {
+        row.appendChild(el('div', 'progress', r.prog.off > ROUTE_OFF ? 'Di luar rute' :
+          'Rute: ' + (r.prog.along / 1000).toFixed(2) + ' / ' + (r.prog.total / 1000).toFixed(2) + ' km'));
+      }
+      if (r.message && r.status !== 'live') row.appendChild(el('div', 'msg', r.message));
+      if (r.open) { row.className += ' open'; row.appendChild(buildDetail(r, last)); }
+      row.addEventListener('click', function () {
+        r.open = !r.open;
+        if (last) map.setView([last.lat, last.lon], Math.max(map.getZoom(), 15));
+        render();
+      });
+      list.appendChild(row);
+    });
+  }
+
+  function renderRoutes() {
+    var box = $('gpx-list');
+    box.textContent = '';
+    var list = gpxOn ? routes : routeMeta;
+    if (!gpxOn) box.appendChild(el('div', 'alert', 'GPX nonaktif: rute tidak tampil di peta dan tidak dipakai mengurutkan pelari.'));
+    if (!list.length) { box.appendChild(el('div', 'empty', 'Belum ada rute. Unggah file GPX di atas.')); return; }
+    var pr = gpxOn ? primaryRoute() : null;
+    list.forEach(function (rt) {
+      var row = el('div', 'route');
+      var dot = el('div', 'dot'); dot.style.background = rt.color;
+      var info = el('div');
+      var nm = el('span', 'rname', rt.name); nm.addEventListener('click', function () { zoomRoute(rt); });
+      info.appendChild(nm);
+      info.appendChild(el('span', 'stats', ' · ' + (rt.km ? rt.km.toFixed(2) + ' km' : '-')));
+      if (pr && pr.id === rt.id) info.appendChild(el('span', 'tag', '  ★ acuan urutan'));
+      row.appendChild(dot); row.appendChild(info);
+      var acts = el('div', 'acts');
+      acts.appendChild(ico('🔍', 'Lihat rute di peta', function () { zoomRoute(rt); }));
+      if (isAdmin) {
+        acts.appendChild(ico('★', 'Jadikan acuan urutan pelari', function () { adminOp({ op: 'setPrimary', id: rt.id }); }));
+        acts.appendChild(ico('✕', 'Hapus rute', function () { if (confirm('Hapus rute "' + rt.name + '"?')) adminOp({ op: 'removeRoute', id: rt.id }); }));
+      }
+      row.appendChild(acts);
+      box.appendChild(row);
+    });
+  }
+  function zoomRoute(rt) {
+    if (!rt.segs) return;
+    var b = []; rt.segs.forEach(function (s) { s.forEach(function (p) { b.push(p); }); });
+    autoFit = false;
+    map.fitBounds(b, { padding: [40, 40] });
+  }
+
+  // ---- Konfigurasi dari server (pelari + rute) ----
+  var cfgError = '', gpxOpened = false;
+  function syncRunners(list) {
+    var byId = {}; runners.forEach(function (r) { byId[r.id] = r; });
+    var seen = {}, next = [];
+    list.forEach(function (c, i) {
+      seen[c.id] = 1;
+      var r = byId[c.id];
+      if (!r) {
+        r = { id: c.id, points: [], status: 'waiting', message: '', km: 0, trail: trailPref[c.id] !== false, needTracks: true };
+      }
+      var recolor = r.color && r.color !== c.color, rename = r.name !== undefined && r.name !== c.name;
+      r.name = c.name; r.color = c.color; r.url = c.url || ''; r.order = i;
+      if (recolor) { if (r.line) r.line.setStyle({ color: r.color }); r.drawKey = null; }
+      if (r.marker && (recolor || rename)) { r.marker.setIcon(makeIcon(r)); r.marker.setTooltipContent(r.name || 'Pelari'); }
+      if (recolor || rename) draw(r);
+      next.push(r);
+    });
+    runners.forEach(function (r) { if (!seen[r.id]) eraseRunner(r); });
+    runners = next;
+  }
+  function syncRoutes(meta, primary) {
+    primaryId = primary;
+    var keep = {}; meta.forEach(function (m) { keep[m.id] = 1; });
+    routes = routes.filter(function (rt) { if (keep[rt.id]) return true; if (rt.layer) map.removeLayer(rt.layer); return false; });
+    var byId = {}; routes.forEach(function (rt) { byId[rt.id] = rt; });
+    routes = meta.map(function (m) {
+      var rt = byId[m.id] || { id: m.id };
+      var recolor = rt.color && rt.color !== m.color;
+      rt.name = m.name; rt.km = m.km; rt.color = m.color;
+      if (recolor && rt.segs) drawRoute(rt);
+      if (!rt.segs && !rt.loading) {
+        rt.loading = true;
+        api('/api/route?id=' + encodeURIComponent(rt.id)).then(function (d) {
+          rt.segs = d.segs; rt.wpts = d.wpts || [];
+          drawRoute(rt); runners.forEach(function (r) { r.progKey = null; });
+          if (autoFit && !runners.some(function (r) { return r.points.length; })) fitAll();
+          render(); renderRoutes();
+        }).catch(function () { /* dicoba lagi pada polling berikutnya */ }).then(function () { rt.loading = false; });
+      }
+      return rt;
+    });
+  }
+  async function loadConfig() {
+    try {
+      var d = await api('/api/config');
+      cfgError = '';
+      isAdmin = !!d.admin;
+      if (auth.token && !isAdmin) { auth = { token: '', exp: 0 }; saveAuth(); }
+      if (d.interval && d.interval !== serverInterval) { serverInterval = d.interval; schedule(); }
+      $('interval').value = String(serverInterval);
+      eventInfo = d.event || null; eventList = d.events || [];
+      renderPending(d.pending || []);
+      gpxOn = d.useGpx !== false; routeMeta = d.routes || [];
+      $('gpx-use').checked = gpxOn;
+      var rtMeta = gpxOn ? routeMeta : [], prim = gpxOn ? (d.primary || null) : null;
+      if (!viewing) {
+        syncRunners(d.runners || []);
+        syncRoutes(rtMeta, prim);
+      } else syncRoutes(rtMeta, prim);
+      updateAuthUI(); renderEvent(); render(); renderRoutes();
+      if (routes.length && !gpxOpened) { gpxOpened = true; $('gpx').open = true; }
+      if (!viewing) await pollLive();
+    } catch (e) {
+      cfgError = 'Tidak bisa memuat daftar pelari: ' + e.message;
+      render();
+    }
+  }
+  var pendOpened = false;
+  function renderPending(items) {
+    $('pend-n').textContent = items.length;
+    var box = $('pend-list');
+    // jangan bangun ulang saat admin sedang mengetik nama di antrean
+    var sig = JSON.stringify(items.map(function (p) { return p.id; }));
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.textContent = '';
+    if (!items.length) { box.appendChild(el('div', 'empty', 'Tidak ada link yang menunggu konfirmasi.')); return; }
+    if (!pendOpened) { pendOpened = true; $('pend').open = true; }
+    items.forEach(function (p) {
+      var card = el('div', 'detail');
+      card.appendChild(el('div', '', (p.platform === 'coros' ? 'COROS' : 'Garmin') + ' · ' + (p.email || '-') + ' · ' + fmtTime(Date.parse(p.receivedAt))));
+      if (p.subject) card.appendChild(el('div', 'stats', p.subject));
+      var nm = document.createElement('input');
+      nm.value = p.name; nm.maxLength = 60; nm.style.width = '100%'; nm.style.margin = '6px 0';
+      card.appendChild(nm);
+      var row = el('div', 'row'); row.style.margin = '0';
+      var ok = el('button', 'primary', 'Terima'), no = el('button', '', 'Tolak');
+      ok.type = no.type = 'button';
+      ok.addEventListener('click', function () { adminOp({ op: 'approvePending', id: p.id, name: nm.value, color: randomColor() }); });
+      no.addEventListener('click', function () { if (confirm('Tolak link dari "' + p.name + '"?')) adminOp({ op: 'rejectPending', id: p.id }); });
+      row.appendChild(ok); row.appendChild(no); card.appendChild(row);
+      box.appendChild(card);
+    });
+  }
+  async function adminOp(body) {
+    try {
+      var res = await api('/api/admin', body);
+      await loadConfig();
+      return res;
+    } catch (e) { toast(e.message); return null; }
+  }
+  function editRunner(r) {
+    var name = prompt('Nama pelari:', r.name);
+    if (name === null) return;
+    var url = prompt('Link live track (kosongkan = tidak diubah):', r.url || '');
+    var body = { op: 'updateRunner', id: r.id, name: name };
+    if (url && url.trim() && url.trim() !== r.url) body.url = url.trim();
+    adminOp(body);
+  }
+
+  function updateAuthUI() {
+    $('who').textContent = isAdmin ? 'Mode admin' : 'Tamu (hanya melihat)';
+    $('login-toggle').hidden = isAdmin;
+    $('logout').hidden = !isAdmin;
+    if (isAdmin) $('login').hidden = true;
+    $('add').hidden = !isAdmin;
+    $('io').hidden = !isAdmin;
+    $('pend').hidden = !isAdmin;
+    $('gpx-admin').hidden = !isAdmin;
+    $('interval-wrap').hidden = !isAdmin;
+    $('pause').hidden = !isAdmin;
+    $('gpx').hidden = !isAdmin;
+    if (!isAdmin && paused) { paused = false; $('pause').textContent = 'Jeda'; }
+  }
+
+  // ---- Isi respons mentah dari Garmin/COROS dibaca di sini (browser), bukan di Worker ----
+  // ---- Data dari server (server yang mengambil dari Garmin/COROS; browser hanya membaca) ----
+  var liveEventId = null, tracksLoading = false;
+  async function loadTracks(eid) {
+    if (tracksLoading) return;
+    tracksLoading = true;
+    try {
+      var d = await api('/api/tracks' + (eid ? '?event=' + encodeURIComponent(eid) : ''));
+      var tr = d.tracks || {};
+      runners.forEach(function (r) {
+        var a = tr[r.id] || [];
+        r.points = a.map(function (q) { return { t: q[0] * 1000, lat: q[1], lon: q[2] }; });
+        r.drawKey = null;
+      });
+      liveEventId = d.event ? d.event.id : null;
+      return d;
+    } catch (e) { toast('Gagal memuat jejak: ' + e.message); }
+    finally { tracksLoading = false; }
+  }
+  async function pollLive() {
+    if (viewing) return;
+    try {
+      var d = await api('/api/live');
+      var evId = d.event ? d.event.id : null;
+      if (evId !== liveEventId || runners.some(function (r) { return r.needTracks; })) { await loadTracks(evId); runners.forEach(function (r) { r.needTracks = false; }); }
+      eventInfo = d.event;
+      var rs = d.runners || {};
+      runners.forEach(function (r) {
+        var x = rs[r.id];
+        if (!x) { r.status = 'waiting'; r.message = d.event ? 'Menunggu data pertama' : 'Belum ada event berjalan'; r.last = null; return; }
+        r.status = x.status; r.message = x.message || ''; r.src = x.src; r.note = x.note || '';
+        r.fetchedAt = x.fetchedAt; r.count = x.count; r.km = x.km || 0; r.last = x.last;
+        if (x.last) pushPoint(r, x.last);
+        draw(r);
+      });
+      var had = autoFitDone;
+      render(); renderEvent();
+      if (autoFit && !had && runners.some(function (r) { return r.points.length; })) { autoFitDone = true; fitAll(); }
+    } catch (e) {
+      runners.forEach(function (r) { if (r.status === 'live') { r.message = 'Tidak bisa menghubungi server'; } });
+    }
+  }
+  var autoFitDone = false;
+
+  function schedule() {
+    clearInterval(timer);
+    timer = setInterval(function () { if (!paused && !document.hidden && !viewing) pollLive(); }, serverInterval * 1000);
+  }
+
+  // ---- Event & arsip ----
+  function fmtDT(t) { return t ? new Date(t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-'; }
+  function renderEvent() {
+    var line = $('evline'); line.textContent = '';
+    var running = eventInfo && eventInfo.status === 'running';
+    if (viewing) {
+      var ev = eventList.filter(function (e) { return e.id === viewing; })[0];
+      line.appendChild(el('b', null, 'Arsip: ' + (ev ? ev.name : '')));
+      line.appendChild(document.createTextNode(ev ? ' · ' + fmtDT(ev.startedAt) + ' – ' + fmtDT(ev.endedAt) : ''));
+    } else if (!eventInfo) {
+      line.appendChild(document.createTextNode(isAdmin ? 'Belum ada event. Isi nama event lalu Mulai supaya server mulai merekam jejak.' : 'Belum ada event berjalan.'));
+    } else if (running) {
+      var b = el('b', 'running', '● ' + eventInfo.name); line.appendChild(b);
+      line.appendChild(document.createTextNode(' · mulai ' + fmtDT(eventInfo.startedAt)));
+    } else {
+      line.appendChild(el('b', null, eventInfo.name));
+      line.appendChild(document.createTextNode(' · selesai ' + fmtDT(eventInfo.endedAt) + ' · jejak tersimpan'));
+    }
+    $('event-start').hidden = !(isAdmin && !viewing && !running);
+    $('ev-end').hidden = !(isAdmin && !viewing && running);
+    $('ev-back').hidden = !viewing;
+    $('ev-del').hidden = !(isAdmin && viewing);
+    $('arch').hidden = !viewing;
+    if (viewing) {
+      var tot = 0, far = null;
+      runners.forEach(function (r) { tot += r.km || 0; if (!far || r.km > far.km) far = r; });
+      $('arch-sum').textContent = runners.length + ' pelari · total ' + tot.toFixed(1) + ' km' + (far ? ' · terjauh: ' + far.name + ' (' + far.km.toFixed(1) + ' km)' : '');
+      $('ev-export').hidden = !isAdmin;
+      var xr = $('ex-runner'), keep = xr.value; xr.textContent = '';
+      runners.forEach(function (r) { var o = el('option', null, r.name); o.value = r.id; xr.appendChild(o); });
+      if (keep) xr.value = keep;
+    }
+    var pick = $('ev-pick');
+    $('ev-pick-wrap').hidden = !eventList.length || !!viewing;
+    pick.textContent = '';
+    var o0 = el('option', null, 'Pilih event…'); o0.value = ''; pick.appendChild(o0);
+    eventList.forEach(function (e) { var o = el('option', null, e.name + ' (' + fmtDT(e.endedAt) + ')'); o.value = e.id; pick.appendChild(o); });
+  }
+  async function enterArchive(eid) {
+    try {
+      var d = await api('/api/tracks?event=' + encodeURIComponent(eid));
+      if (!d.event) { toast('Event tidak ditemukan'); return; }
+      runners.forEach(eraseRunner);
+      viewing = eid;
+      var snap = d.event.runners || [];
+      runners = snap.map(function (c, i) {
+        var r = { id: c.id, name: c.name, color: c.color, order: i, status: 'ended', message: 'Arsip event', km: c.km || 0, last: c.last || null,
+          count: 0, points: [], trail: true, sum: { firstT: c.firstT, lastT: c.lastT, hourly: c.hourly || [] } };
+        r.points = (d.tracks[c.id] || []).map(function (q) { return { t: q[0] * 1000, lat: q[1], lon: q[2] }; });
+        return r;
+      });
+      stopReplay(); replayT = null; tMin = Infinity; tMax = 0;
+      runners.forEach(function (r) {
+        if (r.points.length) { tMin = Math.min(tMin, r.points[0].t); tMax = Math.max(tMax, r.points[r.points.length - 1].t); }
+      });
+      if (tMin === Infinity) tMin = 0;
+      $('rp-slider').value = '1000'; $('rp-clock').textContent = 'Akhir event';
+      runners.forEach(draw);
+      autoFit = true; fitAll();
+      try { history.replaceState(null, '', '?event=' + encodeURIComponent(eid)); } catch (e) { /* abaikan */ }
+      renderEvent(); render();
+    } catch (e) { toast(e.message); }
+  }
+  async function leaveArchive() {
+    stopReplay(); replayT = null;
+    try { history.replaceState(null, '', location.pathname); } catch (e) { /* abaikan */ }
+    runners.forEach(eraseRunner);
+    runners = []; viewing = null; liveEventId = '__none__'; autoFitDone = false;
+    await loadConfig();
+  }
+  $('rp-play').addEventListener('click', playReplay);
+  $('rp-slider').addEventListener('input', function () { stopReplay(); setReplay(+this.value / 1000); });
+  $('ev-link').addEventListener('click', function () {
+    var url = location.origin + '/?event=' + encodeURIComponent(viewing);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () { toast('Link disalin'); }, function () { prompt('Salin link:', url); });
+    else prompt('Salin link:', url);
+  });
+  async function download(runner, fmt) {
+    try {
+      var res = await fetch('/api/export?event=' + encodeURIComponent(viewing) + '&runner=' + encodeURIComponent(runner) + '&fmt=' + fmt, { headers: { Authorization: 'Bearer ' + auth.token } });
+      if (!res.ok) { var e = null; try { e = (await res.json()).error; } catch (x) { /* abaikan */ } throw new Error(e || 'HTTP ' + res.status); }
+      var blob = await res.blob();
+      var m = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/);
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = m ? m[1] : 'ekspor.' + fmt;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+    } catch (e) { toast('Gagal mengekspor: ' + e.message); }
+  }
+  $('ex-go').addEventListener('click', function () { download($('ex-runner').value, $('ex-fmt').value); });
+  $('ex-all').addEventListener('click', function () { download('all', 'json'); });
+  $('ev-pick').addEventListener('change', function () { if (this.value) enterArchive(this.value); });
+  $('ev-back').addEventListener('click', leaveArchive);
+  $('ev-del').addEventListener('click', async function () {
+    var ev = eventList.filter(function (e) { return e.id === viewing; })[0];
+    if (!confirm('Hapus arsip "' + (ev ? ev.name : '') + '" beserta semua jejaknya? Ini tidak bisa dibatalkan.')) return;
+    var id = viewing;
+    await leaveArchive();
+    await adminOp({ op: 'deleteEvent', id: id });
+  });
+  $('event-start').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    var name = $('ev-name').value.trim();
+    if (!name) { toast('Isi nama event'); return; }
+    var r = await adminOp({ op: 'startEvent', name: name });
+    if (r) { $('ev-name').value = ''; autoFitDone = false; }
+  });
+  $('ev-end').addEventListener('click', function () {
+    if (confirm('Akhiri event "' + (eventInfo ? eventInfo.name : '') + '"? Jejak akan diarsipkan dan perekaman berhenti.')) adminOp({ op: 'endEvent' });
+  });
+
+  // ---- Login ----
+  $('login-toggle').addEventListener('click', function () { $('login').hidden = !$('login').hidden; if (!$('login').hidden) $('lg-user').focus(); });
+  $('logout').addEventListener('click', function () { logout(); loadConfig(); });
+  $('login').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    try {
+      var t = await api('/api/login', { user: $('lg-user').value, pass: $('lg-pass').value });
+      auth = { token: t.token, exp: t.exp }; saveAuth();
+      $('lg-pass').value = '';
+      await loadConfig();
+      toast(isAdmin ? 'Login berhasil' : 'Login gagal');
+    } catch (e) { toast(e.message); }
+  });
+
+  // ---- Tambah pelari (admin) ----
+  $('add').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    var url = $('url').value.trim(), name = $('name').value.trim();
+    if (!url) return;
+    var res = await adminOp({ op: 'addRunner', name: name, url: url, color: randomColor() });
+    if (res) { $('url').value = ''; $('name').value = ''; }
+  });
+
+  // ---- Impor / ekspor JSON (admin) ----
+  function ioMsg(text, bad) { var m = $('iomsg'); m.textContent = text; m.style.color = bad ? '#b42318' : ''; }
+  function exportJSON() {
+    return JSON.stringify({
+      version: 1, exportedAt: new Date().toISOString(),
+      runners: runners.map(function (r) { return { name: r.name, url: r.url, color: r.color }; })
+    }, null, 2);
+  }
+  function parseImport(text) {
+    var d = JSON.parse(text);
+    var arr = Array.isArray(d) ? d : (d && (d.runners || d.pelari || d.items)) || [];
+    if (!Array.isArray(arr)) throw new Error('Format tidak dikenali');
+    return arr.map(function (x) {
+      if (typeof x === 'string') return { url: x };
+      if (!x || typeof x !== 'object') return {};
+      return { name: x.name || x.nama, url: x.url || x.link, color: x.color || x.warna };
+    });
+  }
+  async function importText(text) {
+    var items;
+    try { items = parseImport(text); } catch (e) { ioMsg('JSON tidak valid: ' + e.message, true); return; }
+    items.forEach(function (it) { if (!/^#[0-9a-f]{6}$/i.test(it.color || '')) it.color = randomColor(); });
+    var res = await adminOp({ op: 'importRunners', items: items });
+    if (!res) return;
+    var msg = res.added + ' pelari ditambahkan';
+    if (res.dup) msg += ', ' + res.dup + ' sudah ada';
+    if (res.bad) msg += ', ' + res.bad + ' dilewati (link tidak valid)';
+    ioMsg(msg, res.added === 0 && (res.bad || res.dup));
+  }
+  $('imp-text').addEventListener('click', function () {
+    var t = $('json').value.trim();
+    if (!t) { ioMsg('Tempel JSON dulu di kotak teks', true); return; }
+    importText(t);
+  });
+  $('imp-file').addEventListener('click', function () { $('file').click(); });
+  $('file').addEventListener('change', function () {
+    var f = this.files && this.files[0], input = this;
+    if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () { $('json').value = rd.result; importText(String(rd.result)); input.value = ''; };
+    rd.onerror = function () { ioMsg('Gagal membaca file', true); };
+    rd.readAsText(f);
+  });
+  $('exp-file').addEventListener('click', function () {
+    var text = exportJSON();
+    $('json').value = text;
+    try {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      a.download = 'pelari-livetrack.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      ioMsg(runners.length + ' pelari diekspor');
+    } catch (e) { ioMsg('Unduhan diblokir, salin JSON dari kotak teks', true); }
+  });
+  $('exp-copy').addEventListener('click', function () {
+    var text = exportJSON();
+    $('json').value = text;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { ioMsg('JSON disalin'); },
+        function () { ioMsg('Tidak bisa menyalin otomatis, salin dari kotak teks', true); });
+    } else { ioMsg('Salin manual dari kotak teks', true); }
+  });
+
+  // ---- Unggah GPX (admin): dibaca di browser, dijarangkan, lalu disimpan di server agar semua orang bisa melihat ----
+  function parseGpx(text, fname) {
+    var doc = new DOMParser().parseFromString(text, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) throw new Error('File GPX tidak valid');
+    function readPts(parent, tag) {
+      var out = [], els = parent.getElementsByTagName(tag);
+      for (var i = 0; i < els.length; i++) {
+        var la = parseFloat(els[i].getAttribute('lat')), lo = parseFloat(els[i].getAttribute('lon'));
+        if (isFinite(la) && isFinite(lo)) out.push([la, lo]);
+      }
+      return out;
+    }
+    var segs = [], trks = doc.getElementsByTagName('trk'), i, j;
+    for (i = 0; i < trks.length; i++) {
+      var ss = trks[i].getElementsByTagName('trkseg');
+      for (j = 0; j < ss.length; j++) { var p = readPts(ss[j], 'trkpt'); if (p.length > 1) segs.push(p); }
+    }
+    if (!segs.length) {
+      var rtes = doc.getElementsByTagName('rte');
+      for (i = 0; i < rtes.length; i++) { var q = readPts(rtes[i], 'rtept'); if (q.length > 1) segs.push(q); }
+    }
+    if (!segs.length) throw new Error('Tidak ada jalur (trk/rte) di file GPX');
+    var km = 0, total = 0;
+    segs.forEach(function (s) {
+      total += s.length;
+      for (var k = 1; k < s.length; k++) km += hav({ lat: s[k - 1][0], lon: s[k - 1][1] }, { lat: s[k][0], lon: s[k][1] });
+    });
+    var step = Math.max(1, Math.ceil(total / 2500));
+    segs = segs.map(function (s) {
+      var o = s.filter(function (_, k) { return k % step === 0; });
+      if (o[o.length - 1] !== s[s.length - 1]) o.push(s[s.length - 1]);
+      return o;
+    });
+    var holder = trks[0] || doc.getElementsByTagName('rte')[0] || doc.documentElement;
+    var nm = holder.getElementsByTagName('name')[0];
+    var name = (nm && nm.textContent.trim()) || fname.replace(/\.[^.]+$/, '');
+    var wpts = [], wels = doc.getElementsByTagName('wpt');
+    for (i = 0; i < wels.length && wpts.length < 200; i++) {
+      var la = parseFloat(wels[i].getAttribute('lat')), lo = parseFloat(wels[i].getAttribute('lon'));
+      var wn = wels[i].getElementsByTagName('name')[0];
+      if (isFinite(la) && isFinite(lo)) wpts.push({ lat: la, lon: lo, name: wn ? wn.textContent.trim() : '' });
+    }
+    return { name: name, km: km / 1000, segs: segs, wpts: wpts, color: randomColor() };
+  }
+  $('gpx-btn').addEventListener('click', function () { $('gpx-file').click(); });
+  $('gpx-file').addEventListener('change', async function () {
+    var files = Array.prototype.slice.call(this.files || []), input = this;
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (f.size > 20 * 1024 * 1024) { toast(f.name + ': file terlalu besar (maks 20 MB)'); continue; }
+      try {
+        var rt = parseGpx(await f.text(), f.name);
+        var res = await adminOp({ op: 'addRoute', route: rt });
+        if (res) toast('Rute "' + rt.name + '" (' + rt.km.toFixed(1) + ' km) disimpan');
+      } catch (e) { toast(f.name + ': ' + e.message); }
+    }
+    input.value = '';
+    $('gpx').open = true;
+  });
+
+  // ---- Panel, interval, lokasi saya ----
+  $('toggle').addEventListener('click', function () {
+    var app = $('app');
+    var only = app.classList.toggle('maponly');
+    this.textContent = only ? 'Tampilkan panel' : 'Sembunyikan panel';
+    this.title = only ? 'Tampilkan daftar pelari' : 'Tampilkan hanya peta';
+    setTimeout(function () { map.invalidateSize(); }, 50);
+  });
+  $('gpx-use').addEventListener('change', function () { adminOp({ op: 'setSettings', useGpx: this.checked }); });
+  $('interval').addEventListener('change', function () { adminOp({ op: 'setSettings', interval: +$('interval').value }); });
+  $('fit').addEventListener('click', fitAll);
+  $('pause').addEventListener('click', function () {
+    paused = !paused; this.textContent = paused ? 'Lanjut' : 'Jeda';
+  });
+  map.on('dragstart', function () { autoFit = false; });
+
+  // Lokasi saya: titik biru + lingkaran akurasi, terus diperbarui selama tombol aktif.
+  var locWatch = null, locMarker = null, locCircle = null, locLL = null, locFirst = true, locBtn = null;
+  function locStop() {
+    if (locWatch !== null) navigator.geolocation.clearWatch(locWatch);
+    locWatch = null; locFirst = true;
+    if (locBtn) locBtn.className = 'locbtn';
+  }
+  function onLoc(p) {
+    locLL = [p.coords.latitude, p.coords.longitude];
+    var acc = Math.min(p.coords.accuracy || 0, 2000);
+    if (!locMarker) {
+      locMarker = L.marker(locLL, { interactive: false, keyboard: false, zIndexOffset: -500,
+        icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(map);
+      locCircle = L.circle(locLL, { radius: acc, color: '#1a73e8', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(map);
+    } else {
+      locMarker.setLatLng(locLL); locCircle.setLatLng(locLL); locCircle.setRadius(acc);
+    }
+    locBtn.className = 'locbtn active';
+    if (locFirst) { locFirst = false; map.setView(locLL, Math.max(map.getZoom(), 16)); }
+  }
+  function onLocErr(e) {
+    var msg = e.code === 1 ? 'Izin lokasi ditolak. Aktifkan lokasi untuk situs ini di pengaturan browser.' :
+      e.code === 3 ? 'Waktu habis saat mencari lokasi. Coba lagi di tempat terbuka.' : 'Lokasi tidak tersedia.';
+    if (!window.isSecureContext) msg = 'Lokasi hanya bisa dipakai lewat HTTPS.';
+    toast(msg);
+    if (e.code === 1 || !locMarker) locStop();
+  }
+  function locate() {
+    if (!navigator.geolocation) { toast('Browser ini tidak mendukung lokasi.'); return; }
+    autoFit = false;
+    if (locWatch === null) {
+      locFirst = true; locBtn.className = 'locbtn busy';
+      locWatch = navigator.geolocation.watchPosition(onLoc, onLocErr, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    } else if (locLL) {
+      map.setView(locLL, Math.max(map.getZoom(), 16));
+    }
+  }
+  var LocCtl = L.Control.extend({
+    options: { position: 'bottomright' },
+    onAdd: function () {
+      var wrap = L.DomUtil.create('div', 'leaflet-control locwrap');
+      var b = L.DomUtil.create('button', 'locbtn', wrap);
+      b.type = 'button'; b.title = 'Lokasi saya'; b.setAttribute('aria-label', 'Lokasi saya');
+      b.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg>';
+      L.DomEvent.disableClickPropagation(wrap);
+      b.addEventListener('click', locate);
+      locBtn = b;
+      return wrap;
+    }
+  });
+  new LocCtl().addTo(map);
+
+  updateAuthUI();
+  render(); renderRoutes();
+  loadConfig().then(function () {
+    var qe = null;
+    try { qe = new URLSearchParams(location.search).get('event'); } catch (e) { /* abaikan */ }
+    if (qe && eventList.some(function (e) { return e.id === qe; })) enterArchive(qe);
+  });
+  schedule();
+  setInterval(function () { if (!document.hidden) loadConfig(); }, 60000);
+  // Penanda "diam" tetap akurat walau polling dijeda/jarang: cek tiap 30 dtk, gambar ulang hanya bila himpunan pelari diam berubah.
+  var staleKey = '';
+  setInterval(function () {
+    var k = runners.filter(isStale).map(function (r) { return r.id; }).join(',');
+    if (k === staleKey) return;
+    staleKey = k; runners.forEach(dimMarker); render();
+  }, 30000);
+})();
+</script>
+</body>
+</html>

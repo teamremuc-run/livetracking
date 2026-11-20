@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Track Map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+  :root { --bg:#ffffff; --fg:#1b1f24; --muted:#667085; --line:#e4e7ec; --panel:#f8f9fb; --accent:#0b6bcb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --fg:#e8eaee; --muted:#9aa3b2; --line:#2a2f37; --panel:#1b1f26; --accent:#5aa9ff; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #app { display: flex; flex-direction: column; height: 100%; }
+  #map { flex: 1 1 55%; min-height: 220px; }
+  #side { flex: 1 1 45%; overflow: auto; border-top: 1px solid var(--line); background: var(--panel); padding: 12px 16px; }
+  @media (min-width: 820px) {
+    #app { flex-direction: row-reverse; }
+    #map { flex: 1 1 auto; }
+    #side { flex: 0 0 360px; border-top: 0; border-right: 1px solid var(--line); }
+  }
+  h1 { font-size: 16px; margin: 0 0 10px; }
+  form { display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 10px; }
+  input, button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 8px 10px; }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; color: var(--muted); font-size: 13px; }
+  .runner { display: grid; grid-template-columns: 14px 1fr auto; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 4px; }
+  .name { font-weight: 600; }
+  .stats { grid-column: 2 / 3; color: var(--muted); font-size: 13px; }
+  .badge { font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); height: fit-content; }
+  .badge.live { color: #067647; border-color: #067647; }
+  .badge.error, .badge.unsupported { color: #b42318; border-color: #b42318; }
+  .rm { grid-column: 3; background: none; border: 0; color: var(--muted); padding: 0 4px; justify-self: end; }
+  .msg { grid-column: 2 / 4; color: #b42318; font-size: 12px; }
+  .empty { color: var(--muted); padding: 16px 0; }
+  #toggle { position: fixed; top: 10px; right: 10px; z-index: 1200; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+  #app.maponly #side { display: none; }
+  .leaflet-tooltip.rlabel { font-weight: 600; background: var(--bg); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 4px; padding: 1px 6px; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  .leaflet-tooltip-top.rlabel::before { border-top-color: var(--line); }
+  .runner.open .name { text-decoration: underline; }
+  .detail { grid-column: 1 / 4; background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+    padding: 8px 10px; font-size: 12.5px; cursor: default; }
+  .detail .kv { display: grid; grid-template-columns: 118px 1fr; gap: 2px 8px; }
+  .detail .k { color: var(--muted); }
+  .detail .v { word-break: break-all; }
+  .detail h4 { margin: 10px 0 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .detail pre { margin: 0; max-height: 170px; overflow: auto; font: 11.5px/1.35 ui-monospace, Menlo, Consolas, monospace;
+    background: var(--panel); padding: 6px; border-radius: 4px; white-space: pre-wrap; word-break: break-all; }
+  details#io { margin: 0 0 10px; }
+  details#io summary { cursor: pointer; color: var(--accent); margin-bottom: 8px; }
+  details#io textarea { width: 100%; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; background: var(--bg);
+    color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-bottom: 8px; resize: vertical; }
+  .pin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5);
+    color: #fff; font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: center; }
+  .locbtn { width: 38px; height: 38px; padding: 0; display: flex; align-items: center; justify-content: center;
+    background: var(--bg); color: var(--muted); border: 2px solid rgba(0,0,0,.3); border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+  .locbtn.busy { color: var(--accent); animation: locpulse 1s infinite; }
+  .locbtn.active { color: var(--accent); }
+  @keyframes locpulse { 50% { opacity: .35; } }
+  .leaflet-bottom.leaflet-right .leaflet-control.locwrap { margin-bottom: 18px; margin-right: 10px; }
+  .me { width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(26,115,232,.35), 0 1px 4px rgba(0,0,0,.5); }
+  #toast { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 1300; max-width: 90%; background: #1b1f24; color: #fff;
+    padding: 8px 14px; border-radius: 8px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.4); display: none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map"></div>
+  <div id="side">
+    <h1>Live Track Map</h1>
+    <form id="add">
+      <input id="name" placeholder="Nama pelari (opsional)" autocomplete="off">
+      <input id="url" placeholder="Tempel link livetrack.garmin.com / s.coros.com" autocomplete="off" required>
+      <button class="primary" type="submit">Tambah pelari</button>
+    </form>
+    <div class="row">
+      <label>Refresh
+        <select id="interval">
+          <option value="10">10 dtk</option>
+          <option value="15">15 dtk</option>
+          <option value="30" selected>30 dtk</option>
+          <option value="60">60 dtk</option>
+        </select>
+      </label>
+      <button id="fit" type="button">Lihat semua</button>
+      <button id="pause" type="button">Jeda</button>
+    </div>
+    <details id="io">
+      <summary>Impor / ekspor JSON</summary>
+      <textarea id="json" rows="7" spellcheck="false" placeholder='{"runners":[{"name":"Budi","url":"https://livetrack.garmin.com/session/.../token/..."},{"name":"Sari","url":"https://s.coros.com/..."}]}'></textarea>
+      <div class="row">
+        <button id="imp-text" type="button" class="primary">Impor dari teks</button>
+        <button id="imp-file" type="button">Impor dari file</button>
+        <button id="exp-file" type="button">Ekspor (unduh)</button>
+        <button id="exp-copy" type="button">Salin JSON</button>
+      </div>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+      <div id="iomsg" class="row"></div>
+    </details>
+    <div id="list"></div>
+  </div>
+  <button id="toggle" type="button" title="Tampilkan hanya peta">Sembunyikan panel</button>
+</div>
+
+<div id="toast" role="status"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+(function () {
+  var COLORS = ['#e6194b','#3cb44b','#4363d8','#f58231','#911eb4','#008080','#9a6324','#800000','#808000','#000075','#e6beff','#f032e6'];
+  var STORE = 'ltm.runners.v1';
+  var MAX_POINTS = 6000;
+
+  var map = L.map('map').setView([-2.5, 118], 5);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+
+  var runners = [];
+  var timer = null, paused = false, autoFit = true;
+
+  function load() {
+    try { runners = JSON.parse(localStorage.getItem(STORE) || '[]'); } catch (e) { runners = []; }
+    runners.forEach(function (r) { r.points = []; r.status = 'waiting'; r.message = ''; });
+  }
+  function save() {
+    try {
+      localStorage.setItem(STORE, JSON.stringify(runners.map(function (r) {
+        return { id: r.id, name: r.name, url: r.url, color: r.color };
+      })));
+    } catch (e) { /* storage may be blocked */ }
+  }
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function hav(a, b) {
+    var R = 6371000, toR = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * toR, dLon = (b.lon - a.lon) * toR;
+    var s = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * R * Math.asin(Math.sqrt(s));
+  }
+  function totalDist(pts) {
+    var last = pts[pts.length - 1];
+    if (last && last.dist) return last.dist;
+    var d = 0;
+    for (var i = 1; i < pts.length; i++) d += hav(pts[i - 1], pts[i]);
+    return d;
+  }
+  function fmtPace(speed) {
+    if (!speed || speed < 0.3) return '-';
+    var s = 1000 / speed, m = Math.floor(s / 60), r = Math.round(s % 60);
+    if (r === 60) { m++; r = 0; }
+    return m + ':' + (r < 10 ? '0' : '') + r + ' /km';
+  }
+  function ago(t) {
+    if (!t) return '';
+    var s = Math.max(0, Math.round((Date.now() - t) / 1000));
+    if (s < 60) return s + ' dtk lalu';
+    if (s < 3600) return Math.round(s / 60) + ' mnt lalu';
+    return Math.round(s / 3600) + ' jam lalu';
+  }
+
+  function ensureLine(r) {
+    if (!r.line) r.line = L.polyline([], { color: r.color, weight: 4, opacity: 0.85 }).addTo(map);
+  }
+  // Penanda dibuat saat titik pertama diterima, lengkap dengan label nama di atasnya.
+  function ensureMarker(r, last) {
+    if (r.marker) return;
+    var icon = L.divIcon({
+      className: '',
+      html: '<div class="pin" style="background:' + r.color + '">' + (r.name || '?').trim().charAt(0).toUpperCase() + '</div>',
+      iconSize: [26, 26], iconAnchor: [13, 13]
+    });
+    r.marker = L.marker([last.lat, last.lon], { icon: icon }).addTo(map);
+    var tip = document.createElement('span');
+    tip.textContent = r.name || 'Pelari';
+    r.marker.bindTooltip(tip, { permanent: true, direction: 'top', offset: [0, -14], className: 'rlabel' });
+  }
+
+  // Server mengirim: full=true -> ganti seluruh jejak; full=false -> hanya titik baru.
+  function applyPoints(r, incoming, full) {
+    if (full) {
+      r.points = incoming.slice();
+    } else {
+      var lastT = r.points.length ? (r.points[r.points.length - 1].t || 0) : 0;
+      incoming.forEach(function (p) { if (!p.t || p.t > lastT) r.points.push(p); });
+    }
+    if (r.points.length > MAX_POINTS) {
+      // Jarangkan bagian lama, pertahankan 1000 titik terbaru apa adanya.
+      var old = r.points.slice(0, -1000), keep = r.points.slice(-1000);
+      r.points = old.filter(function (_, i) { return i % 2 === 0; }).concat(keep);
+    }
+  }
+
+  function draw(r) {
+    ensureLine(r);
+    var last = r.points[r.points.length - 1];
+    var key = r.points.length + ':' + (last && last.t);
+    if (r.drawKey !== key) {
+      r.line.setLatLngs(r.points.map(function (p) { return [p.lat, p.lon]; }));
+      r.drawKey = key;
+    }
+    if (last) {
+      ensureMarker(r, last);
+      r.marker.setLatLng([last.lat, last.lon]);
+    }
+  }
+
+  function fitAll() {
+    var b = [];
+    runners.forEach(function (r) { r.points.forEach(function (p) { b.push([p.lat, p.lon]); }); });
+    if (b.length) map.fitBounds(b, { padding: [40, 40], maxZoom: 17 });
+  }
+
+  function fmtTime(t) { return t ? new Date(t).toLocaleString('id-ID') : '-'; }
+  function json(o) {
+    var s;
+    try { s = JSON.stringify(o, null, 2); } catch (e) { s = String(o); }
+    if (s === undefined) s = '(tidak ada)';
+    return s.length > 4000 ? s.slice(0, 4000) + '\n... (dipotong)' : s;
+  }
+
+  // Panel detail: semua informasi yang diterima untuk satu pelari.
+  function buildDetail(r, last) {
+    var d = el('div', 'detail');
+    d.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    var kv = el('div', 'kv');
+    function add(k, v) { kv.appendChild(el('div', 'k', k)); kv.appendChild(el('div', 'v', v)); }
+    var first = r.points[0];
+    add('Status', r.status + (r.message ? ' — ' + r.message : ''));
+    add('Sumber', r.source === 'garmin' ? 'Garmin LiveTrack' : r.source === 'coros' ? 'COROS' : '-');
+    add('Link', r.url);
+    add('Titik di peta', String(r.points.length) + (r.total ? ' (total di server: ' + r.total + ')' : ''));
+    add('Diambil terakhir', fmtTime(r.fetchedAt));
+    if (last) {
+      add('Posisi', last.lat.toFixed(6) + ', ' + last.lon.toFixed(6));
+      add('Titik pertama', fmtTime(first && first.t));
+      add('Titik terakhir', fmtTime(last.t) + (last.t ? ' (' + ago(last.t) + ')' : ''));
+      add('Kecepatan', last.speed === null || last.speed === undefined ? '-' :
+        last.speed.toFixed(2) + ' m/s · ' + (last.speed * 3.6).toFixed(1) + ' km/jam · ' + fmtPace(last.speed));
+      add('Detak jantung', last.hr ? Math.round(last.hr) + ' bpm' : '-');
+      add('Ketinggian', last.alt === null || last.alt === undefined ? '-' : Math.round(last.alt) + ' m');
+      add('Jarak dari perangkat', last.dist ? (last.dist / 1000).toFixed(3) + ' km' : '-');
+      var calc = 0;
+      for (var i = 1; i < r.points.length; i++) calc += hav(r.points[i - 1], r.points[i]);
+      add('Jarak dihitung', (calc / 1000).toFixed(3) + ' km');
+    }
+    d.appendChild(kv);
+    if (last) {
+      var a = el('a', null, 'Buka posisi di OpenStreetMap');
+      a.href = 'https://www.openstreetmap.org/?mlat=' + last.lat + '&mlon=' + last.lon + '#map=17/' + last.lat + '/' + last.lon;
+      a.target = '_blank'; a.rel = 'noopener';
+      a.style.display = 'inline-block'; a.style.marginTop = '6px';
+      d.appendChild(a);
+    }
+    d.appendChild(el('h4', null, 'Data mentah titik terakhir'));
+    d.appendChild(el('pre', null, json(r.lastRaw)));
+    d.appendChild(el('h4', null, 'Info sesi dari sumber'));
+    d.appendChild(el('pre', null, json(r.meta)));
+    return d;
+  }
+
+  function render() {
+    var list = document.getElementById('list');
+    list.textContent = '';
+    if (!runners.length) { list.appendChild(el('div', 'empty', 'Belum ada pelari. Tempel link live track di atas.')); return; }
+    runners.forEach(function (r) {
+      var last = r.points[r.points.length - 1];
+      var row = el('div', 'runner');
+      var dot = el('div', 'dot'); dot.style.background = r.color;
+      var head = el('div'); head.appendChild(el('span', 'name', r.name || 'Pelari'));
+      var badge = el('span', 'badge ' + r.status, r.status === 'live' ? 'live' : r.status === 'ended' ? 'selesai' : r.status === 'waiting' ? 'menunggu' : r.status === 'unsupported' ? 'tidak didukung' : 'error');
+      badge.style.marginLeft = '8px'; head.appendChild(badge);
+      var rm = el('button', 'rm', '✕'); rm.title = 'Hapus';
+      rm.addEventListener('click', function (ev) { ev.stopPropagation(); removeRunner(r.id); });
+      row.appendChild(dot); row.appendChild(head); row.appendChild(rm);
+      var parts = [];
+      if (last) {
+        parts.push((totalDist(r.points) / 1000).toFixed(2) + ' km');
+        parts.push(fmtPace(last.speed));
+        if (last.hr) parts.push(Math.round(last.hr) + ' bpm');
+        if (last.alt !== null && last.alt !== undefined) parts.push(Math.round(last.alt) + ' m');
+        if (last.t) parts.push(ago(last.t));
+      }
+      var stats = el('div', 'stats', parts.join(' · ')); row.appendChild(stats);
+      if (r.message && r.status !== 'live') row.appendChild(el('div', 'msg', r.message));
+      if (r.open) { row.className += ' open'; row.appendChild(buildDetail(r, last)); }
+      row.addEventListener('click', function () {
+        r.open = !r.open;
+        if (last) map.setView([last.lat, last.lon], Math.max(map.getZoom(), 15));
+        render();
+      });
+      list.appendChild(row);
+    });
+  }
+
+  function removeRunner(id) {
+    runners = runners.filter(function (r) {
+      if (r.id === id) { if (r.line) map.removeLayer(r.line); if (r.marker) map.removeLayer(r.marker); return false; }
+      return true;
+    });
+    save(); render();
+  }
+
+  function applyResult(r, d) {
+    r.status = d.status || 'error';
+    r.message = d.message || '';
+    r.source = d.source || r.source;
+    r.fetchedAt = d.fetchedAt || Date.now();
+    if (d.meta) r.meta = d.meta;
+    if (d.lastRaw) r.lastRaw = d.lastRaw;
+    if (d.total) r.total = d.total;
+    if (d.points && d.points.length) applyPoints(r, d.points, d.full);
+    draw(r);
+  }
+
+  // Satu permintaan untuk semua pelari; server hanya mengirim titik baru sejak titik terakhir kita.
+  async function refreshMany(list) {
+    if (!list.length) return;
+    var items = list.map(function (r) {
+      var last = r.points[r.points.length - 1];
+      return { url: r.url, since: last && last.t ? last.t : 0 };
+    });
+    try {
+      var res = await fetch('/api/tracks', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: items })
+      });
+      var data = await res.json();
+      list.forEach(function (r) {
+        var d = data.results && data.results[r.url];
+        if (d) applyResult(r, d); else { r.status = 'error'; r.message = 'Tidak ada respons dari server'; }
+      });
+    } catch (e) {
+      list.forEach(function (r) { r.status = 'error'; r.message = 'Tidak bisa menghubungi server'; });
+    }
+  }
+  function refreshOne(r) { return refreshMany([r]); }
+
+  async function refreshAll() {
+    if (!runners.length) return;
+    var had = runners.some(function (r) { return r.points.length; });
+    await refreshMany(runners);
+    render();
+    if (autoFit && !had) fitAll();
+  }
+
+  function schedule() {
+    clearInterval(timer);
+    var s = +document.getElementById('interval').value;
+    timer = setInterval(function () { if (!paused && !document.hidden) refreshAll(); }, s * 1000);
+  }
+
+  document.getElementById('add').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var url = document.getElementById('url').value.trim();
+    var name = document.getElementById('name').value.trim();
+    if (!url) return;
+    if (runners.some(function (r) { return r.url === url; })) { alert('Link ini sudah ditambahkan'); return; }
+    var color = COLORS[runners.length % COLORS.length];
+    var r = { id: String(Date.now()) + Math.random().toString(36).slice(2, 6), name: name || ('Pelari ' + (runners.length + 1)), url: url, color: color, points: [], status: 'waiting', message: '' };
+    runners.push(r);
+    save();
+    document.getElementById('url').value = '';
+    document.getElementById('name').value = '';
+    render();
+    refreshOne(r).then(function () { render(); fitAll(); });
+  });
+  // ---- Impor / ekspor JSON ----
+  // Format yang diterima:
+  //   { "runners": [ { "name": "Budi", "url": "https://...", "color": "#e6194b" } ] }
+  //   [ { "name": "...", "url": "..." } ]   atau   [ "https://...", "https://..." ]
+  function ioMsg(text, bad) {
+    var m = document.getElementById('iomsg');
+    m.textContent = text;
+    m.style.color = bad ? '#b42318' : '';
+  }
+  function exportJSON() {
+    return JSON.stringify({
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      runners: runners.map(function (r) { return { name: r.name, url: r.url, color: r.color }; })
+    }, null, 2);
+  }
+  function parseImport(text) {
+    var d = JSON.parse(text);
+    var arr = Array.isArray(d) ? d : (d && (d.runners || d.pelari || d.items)) || [];
+    if (!Array.isArray(arr)) throw new Error('Format tidak dikenali');
+    return arr.map(function (x) {
+      if (typeof x === 'string') return { url: x };
+      if (!x || typeof x !== 'object') return {};
+      return { name: x.name || x.nama, url: x.url || x.link, color: x.color || x.warna };
+    });
+  }
+  function importItems(items) {
+    var added = 0, dup = 0, bad = 0;
+    items.forEach(function (it) {
+      var url = typeof it.url === 'string' ? it.url.trim() : '';
+      if (!/^https:\/\/(livetrack\.garmin\.com|s\.coros\.com|[a-z0-9.-]+\.(garmin|coros)\.com)\//i.test(url)) { bad++; return; }
+      if (runners.some(function (r) { return r.url === url; })) { dup++; return; }
+      var color = typeof it.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(it.color) ? it.color : COLORS[runners.length % COLORS.length];
+      var name = (typeof it.name === 'string' && it.name.trim()) ? it.name.trim().slice(0, 60) : 'Pelari ' + (runners.length + 1);
+      runners.push({ id: String(Date.now()) + Math.random().toString(36).slice(2, 6), name: name, url: url, color: color, points: [], status: 'waiting', message: '' });
+      added++;
+    });
+    save(); render();
+    if (added) refreshAll().then(function () { if (autoFit) fitAll(); });
+    var msg = added + ' pelari ditambahkan';
+    if (dup) msg += ', ' + dup + ' sudah ada';
+    if (bad) msg += ', ' + bad + ' dilewati (link tidak valid)';
+    ioMsg(msg, added === 0 && (bad || dup));
+  }
+  function importText(text) {
+    try { importItems(parseImport(text)); }
+    catch (e) { ioMsg('JSON tidak valid: ' + e.message, true); }
+  }
+  document.getElementById('imp-text').addEventListener('click', function () {
+    var t = document.getElementById('json').value.trim();
+    if (!t) { ioMsg('Tempel JSON dulu di kotak teks', true); return; }
+    importText(t);
+  });
+  document.getElementById('imp-file').addEventListener('click', function () { document.getElementById('file').click(); });
+  document.getElementById('file').addEventListener('change', function () {
+    var f = this.files && this.files[0];
+    var input = this;
+    if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () { document.getElementById('json').value = rd.result; importText(String(rd.result)); input.value = ''; };
+    rd.onerror = function () { ioMsg('Gagal membaca file', true); };
+    rd.readAsText(f);
+  });
+  document.getElementById('exp-file').addEventListener('click', function () {
+    var text = exportJSON();
+    document.getElementById('json').value = text;
+    try {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      a.download = 'pelari-livetrack.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      ioMsg(runners.length + ' pelari diekspor');
+    } catch (e) { ioMsg('Unduhan diblokir, salin JSON dari kotak teks', true); }
+  });
+  document.getElementById('exp-copy').addEventListener('click', function () {
+    var text = exportJSON();
+    document.getElementById('json').value = text;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { ioMsg('JSON disalin'); },
+        function () { ioMsg('Tidak bisa menyalin otomatis, salin dari kotak teks', true); });
+    } else { ioMsg('Salin manual dari kotak teks', true); }
+  });
+
+  // Sembunyikan / tampilkan panel (mode hanya peta)
+  document.getElementById('toggle').addEventListener('click', function () {
+    var app = document.getElementById('app');
+    var only = app.classList.toggle('maponly');
+    this.textContent = only ? 'Tampilkan panel' : 'Sembunyikan panel';
+    this.title = only ? 'Tampilkan daftar pelari' : 'Tampilkan hanya peta';
+    setTimeout(function () { map.invalidateSize(); }, 50);
+  });
+
+  document.getElementById('interval').addEventListener('change', schedule);
+  document.getElementById('fit').addEventListener('click', fitAll);
+  document.getElementById('pause').addEventListener('click', function () {
+    paused = !paused; this.textContent = paused ? 'Lanjut' : 'Jeda';
+  });
+  map.on('dragstart', function () { autoFit = false; });
+
+  // ---- Lokasi saya ----
+  // Tombol di peta: minta izin lokasi, tampilkan titik biru + lingkaran akurasi, terus diperbarui selama tombol aktif.
+  var locWatch = null, locMarker = null, locCircle = null, locLL = null, locFirst = true, locBtn = null, toastT = null;
+  function toast(msg) {
+    var t = document.getElementById('toast');
+    t.textContent = msg; t.style.display = 'block';
+    clearTimeout(toastT); toastT = setTimeout(function () { t.style.display = 'none'; }, 5000);
+  }
+  function locStop() {
+    if (locWatch !== null) navigator.geolocation.clearWatch(locWatch);
+    locWatch = null; locFirst = true;
+    if (locBtn) locBtn.className = 'locbtn';
+  }
+  function onLoc(p) {
+    locLL = [p.coords.latitude, p.coords.longitude];
+    var acc = Math.min(p.coords.accuracy || 0, 2000);
+    if (!locMarker) {
+      locMarker = L.marker(locLL, { interactive: false, keyboard: false, zIndexOffset: -500,
+        icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(map);
+      locCircle = L.circle(locLL, { radius: acc, color: '#1a73e8', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(map);
+    } else {
+      locMarker.setLatLng(locLL); locCircle.setLatLng(locLL); locCircle.setRadius(acc);
+    }
+    locBtn.className = 'locbtn active';
+    if (locFirst) { locFirst = false; map.setView(locLL, Math.max(map.getZoom(), 16)); }
+  }
+  function onLocErr(e) {
+    var msg = e.code === 1 ? 'Izin lokasi ditolak. Aktifkan lokasi untuk situs ini di pengaturan browser.' :
+      e.code === 3 ? 'Waktu habis saat mencari lokasi. Coba lagi di tempat terbuka.' : 'Lokasi tidak tersedia.';
+    if (!window.isSecureContext) msg = 'Lokasi hanya bisa dipakai lewat HTTPS.';
+    toast(msg);
+    if (e.code === 1 || !locMarker) locStop();
+  }
+  function locate() {
+    if (!navigator.geolocation) { toast('Browser ini tidak mendukung lokasi.'); return; }
+    autoFit = false;
+    if (locWatch === null) {
+      locFirst = true; locBtn.className = 'locbtn busy';
+      locWatch = navigator.geolocation.watchPosition(onLoc, onLocErr, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    } else if (locLL) {
+      map.setView(locLL, Math.max(map.getZoom(), 16));
+    }
+  }
+  var LocCtl = L.Control.extend({
+    options: { position: 'bottomright' },
+    onAdd: function () {
+      var wrap = L.DomUtil.create('div', 'leaflet-control locwrap');
+      var b = L.DomUtil.create('button', 'locbtn', wrap);
+      b.type = 'button'; b.title = 'Lokasi saya'; b.setAttribute('aria-label', 'Lokasi saya');
+      b.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg>';
+      L.DomEvent.disableClickPropagation(wrap);
+      b.addEventListener('click', locate);
+      locBtn = b;
+      return wrap;
+    }
+  });
+  new LocCtl().addTo(map);
+
+  load(); render(); schedule(); refreshAll();
+})();
+</script>
+</body>
+</html>

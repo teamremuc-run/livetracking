@@ -1,0 +1,806 @@
+// Cloudflare Worker: halaman + API. Data pelari DIKUMPULKAN OLEH SERVER:
+// Durable Object (class Store) memakai alarm untuk mengambil data Garmin/COROS tiap interval,
+// menyimpan jejak per event, dan melayani semua penonton dari satu sumber (/api/live, /api/tracks).
+// Worker biasa (10 ms CPU) tidak mengurai JSON besar; pengurai hanya jalan di Durable Object.
+const LTParse = (function () { var module = { exports: {} };
+/*__PARSE__*/
+return module.exports; })();
+const INDEX_HTML = __INDEX_HTML__;
+
+const ALLOWED_HOST = /(^|\.)(garmin\.com|coros\.com)$/i;
+const MAX_SUBREQ = 48;
+const UA = 'Mozilla/5.0 (compatible; livetrack-map/1.0)';
+
+function hostAllowed(u) {
+  try { const x = new URL(u); return x.protocol === 'https:' && ALLOWED_HOST.test(x.hostname); } catch { return false; }
+}
+function detect(u) {
+  try {
+    const h = new URL(u).hostname.toLowerCase();
+    if (h.endsWith('garmin.com')) return 'garmin';
+    if (h.endsWith('coros.com')) return 'coros';
+  } catch { /* abaikan */ }
+  return null;
+}
+
+async function fetchUp(url, ctx, headers) {
+  for (let hop = 0; hop <= 5; hop++) {
+    if (!hostAllowed(url)) throw new Error('Host tidak diizinkan');
+    if (++ctx.n > MAX_SUBREQ) throw new Error('Terlalu banyak subrequest');
+    const res = await fetch(url, {
+      redirect: 'manual',
+      headers: Object.assign({ 'User-Agent': UA, Accept: 'application/json, text/html;q=0.8, */*;q=0.5' }, headers || {}),
+      signal: AbortSignal.timeout(15000),
+    });
+    const loc = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && loc) {
+      if (res.body) res.body.cancel();
+      url = new URL(loc, url).toString();
+      continue;
+    }
+    return res;
+  }
+  throw new Error('Terlalu banyak redirect');
+}
+
+// LiveTrack baru (aplikasi Next.js): API butuh token CSRF dari halaman utama (meta csrf-token) + cookie-nya,
+// dikirim sebagai header Livetrack-Csrf-Token. Token dipakai ulang 10 menit; diambil ulang bila ditolak 403.
+// (Berdasarkan klien LiveTrack pihak ketiga; belum diuji dengan link asli.)
+let CSRF = null; // { token, cookie, at }
+const GARMIN = 'https://livetrack.garmin.com';
+
+async function readHead(res, max) {
+  if (!res.body) return '';
+  const reader = res.body.getReader(); const dec = new TextDecoder();
+  let text = '';
+  while (text.length < max) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    text += dec.decode(value, { stream: true });
+  }
+  reader.cancel();
+  return text;
+}
+
+async function loadCsrf(ctx) {
+  const res = await fetchUp(GARMIN + '/', ctx);
+  const cookies = (res.headers.getSetCookie ? res.headers.getSetCookie() : []).map((c) => c.split(';')[0]).join('; ');
+  const html = await readHead(res, 200000);
+  const m = html.match(/<meta[^>]+name=["']csrf-token["'][^>]*content=["']([^"']+)["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]*name=["']csrf-token["']/i);
+  if (!m) throw new Error('Token CSRF Garmin tidak ditemukan (HTTP ' + res.status + ')');
+  CSRF = { token: m[1], cookie: cookies, at: Date.now() };
+  return CSRF;
+}
+function getCsrf(ctx, force) {
+  if (ctx.csrfP) return ctx.csrfP;
+  if (!force && CSRF && Date.now() - CSRF.at < 600000) return Promise.resolve(CSRF);
+  ctx.csrfP = loadCsrf(ctx).finally(() => { ctx.csrfP = null; });
+  return ctx.csrfP;
+}
+function csrfHeaders(c, pageUrl) {
+  const h = { 'Livetrack-Csrf-Token': c.token, Accept: 'application/json', Referer: pageUrl };
+  if (c.cookie) h.Cookie = c.cookie;
+  return h;
+}
+function garminIds(url) {
+  const sid = (url.match(/\/session\/([\w.-]+)/) || [])[1];
+  const token = (url.match(/\/token\/([\w.-]+)/) || [])[1];
+  if (!sid || !token) throw new Error('Link Garmin tidak dikenali (harus berbentuk /session/.../token/...)');
+  return { sid, token };
+}
+function trackUrl(sid, token, begin) {
+  return `${GARMIN}/api/sessions/${sid}/track-points/common?token=${encodeURIComponent(token)}` + (begin ? '&begin=' + encodeURIComponent(begin) : '');
+}
+
+// begin: nilai waktu titik terakhir persis seperti dikirim Garmin (string kosong = ambil semua).
+async function upstream(url, begin, ctx) {
+  const src = detect(url);
+  if (!src || !hostAllowed(url)) throw new Error('Hanya link livetrack.garmin.com atau s.coros.com yang didukung');
+  if (src === 'garmin') {
+    const { sid, token } = garminIds(url);
+    const api = trackUrl(sid, token, begin);
+    let c = await getCsrf(ctx, false);
+    let res = await fetchUp(api, ctx, csrfHeaders(c, url));
+    if (res.status === 403) {
+      if (res.body) res.body.cancel();
+      c = await getCsrf(ctx, true);
+      res = await fetchUp(api, ctx, csrfHeaders(c, url));
+    }
+    return res;
+  }
+  return fetchUp(url, ctx);
+}
+
+function jsonRes(obj, status) {
+  return new Response(typeof obj === 'string' ? obj : JSON.stringify(obj), {
+    status: status || 200,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
+}
+const fail = (msg, status) => jsonRes({ error: msg }, status || 400);
+
+// ---------------- Login admin ----------------
+// User: admin. Password: "admin" + jam(hh) + tanggal(dd) + bulan(mm) menurut WIB (UTC+7), mis. 20 Nov pukul 06.xx -> admin062011.
+// Jam sebelumnya juga diterima agar tidak gagal saat pergantian jam. Token sesi berlaku 24 jam, ditandatangani HMAC.
+// Opsional: set variabel/secret AUTH_SECRET di Cloudflare supaya token tidak bisa dihitung dari pola password.
+const enc = new TextEncoder();
+async function hmacHex(key, msg) {
+  const k = await crypto.subtle.importKey('raw', enc.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', k, enc.encode(msg));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function passFor(ts) {
+  const d = new Date(ts + 7 * 3600000);
+  const p = (n) => String(n).padStart(2, '0');
+  return 'admin' + p(d.getUTCHours()) + p(d.getUTCDate()) + p(d.getUTCMonth() + 1);
+}
+function safeEq(a, b) {
+  a = String(a); b = String(b);
+  let x = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) x |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return x === 0;
+}
+const keyFor = (env, iat) => (env && env.AUTH_SECRET) || 'k:' + passFor(iat);
+async function login(env, user, pass) {
+  if (String(user || '').trim().toLowerCase() !== 'admin') return null;
+  const now = Date.now();
+  if (![now, now - 3600000].some((ts) => safeEq(String(pass || '').trim(), passFor(ts)))) return null;
+  const exp = now + 24 * 3600000;
+  const payload = now + '.' + exp;
+  return { token: payload + '.' + (await hmacHex(keyFor(env, now), payload)), exp };
+}
+async function isAdmin(request, env) {
+  const m = (request.headers.get('Authorization') || '').match(/^Bearer (\d+)\.(\d+)\.([0-9a-f]{64})$/);
+  if (!m) return false;
+  const iat = +m[1], exp = +m[2], now = Date.now();
+  if (exp < now || exp - iat > 25 * 3600000 || iat > now + 60000) return false;
+  return safeEq(m[3], await hmacHex(keyFor(env, iat), m[1] + '.' + m[2]));
+}
+
+// ---------------- Penyimpanan di server (Durable Object) ----------------
+function storeStub(env) {
+  if (!env || !env.STORE) throw new Error('Penyimpanan server belum aktif: binding STORE tidak ada. Pastikan wrangler.jsonc berisi durable_objects dan migrations (lihat panduan).');
+  return env.STORE.get(env.STORE.idFromName('main'));
+}
+async function storeCall(env, body) {
+  const r = await storeStub(env).fetch('https://store/', { method: 'POST', body: JSON.stringify(body) });
+  const d = await r.json();
+  if (d && d.error) throw new Error(d.error);
+  return d;
+}
+let STATE = null; // cache 10 dtk di memori isolate: { at, data }
+async function getState(env, force) {
+  if (!force && STATE && Date.now() - STATE.at < 10000) return STATE.data;
+  const data = await storeCall(env, { op: 'get' });
+  STATE = { at: Date.now(), data };
+  return data;
+}
+
+// Cache bersama untuk semua penonton (memori isolate; data biasa tanpa subrequest).
+// fn mengembalikan [nilai, ttlMs]. Dibersihkan tiap ada perubahan admin.
+const MEMO = new Map();
+async function memo(key, fn) {
+  const e = MEMO.get(key);
+  if (e && e.exp > Date.now()) return e.val;
+  const [val, ttl] = await fn();
+  if (MEMO.size > 100) MEMO.clear();
+  MEMO.set(key, { val, exp: Date.now() + ttl });
+  return val;
+}
+
+const OKCOLOR = /^#[0-9a-f]{6}$/i;
+function cleanName(n, fallback) { return String(n || '').trim().slice(0, 60) || fallback; }
+function validRunnerUrl(u) {
+  u = String(u || '').trim();
+  if (u.length > 600 || !hostAllowed(u) || !detect(u)) return null;
+  if (detect(u) === 'garmin' && !/\/session\/[\w.-]+\/token\/[\w.-]+/.test(u)) return null;
+  return u;
+}
+
+// Tebak nama pelari dari email: subjek ("Rizal invited you to ...") lalu nama pengirim (kecuali akun otomatis Garmin/COROS).
+function guessName(subject, fromName, email) {
+  const w = String(subject || '').match(/^\s*Watch\s+(.{2,50}?)(?:['\u2019]s|['\u2019])\s+LiveTrack/i); // "Watch Rizal's LiveTrack"
+  if (w) return cleanName(w[1], '');
+  const m = String(subject || '').match(/^\s*(.{2,50}?)\s+(?:has\s+)?(?:invited you|wants you|sent you|shared|is sharing|mengundang|membagikan)/i);
+  if (m) return cleanName(m[1], '');
+  const f = String(fromName || '').trim();
+  if (f && !/garmin|coros|no-?reply|notification|livetrack/i.test(f)) return cleanName(f, '');
+  const local = String(email || '').split('@')[0];
+  if (local && !/no-?reply|notification|livetrack|garmin|coros/i.test(local)) return cleanName(local, '');
+  return '';
+}
+
+// ---------------- Pengumpul data di server ----------------
+const FLUSH_AT = 40;          // titik baru ditampung di baris 'live' sampai sebanyak ini, baru ditulis ke penyimpanan (hemat penulisan)
+const CHUNK_MAX = 500;        // titik per baris penyimpanan jejak
+const PER_TICK = 40;          // maks pelari per putaran (batas 50 subrequest)
+const POOL = 6;               // unduhan paralel (batas 6 koneksi keluar)
+const MAX_SEND = 700;         // titik per pelari yang dikirim ke penonton (garis diringkas)
+const ck = (eid, rid, n) => 'trk:' + eid + ':' + rid + ':' + String(n).padStart(5, '0');
+
+function hav(la1, lo1, la2, lo2) {
+  const R = 6371000, r = Math.PI / 180;
+  const a = Math.sin((la2 - la1) * r / 2) ** 2 + Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin((lo2 - lo1) * r / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+async function pool(tasks, n) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, tasks.length) }, async () => {
+    while (i < tasks.length) { const t = tasks[i++]; try { await t(); } catch (e) { /* tiap tugas menangani error sendiri */ } }
+  }));
+}
+const newRs = () => ({ status: 'waiting', message: '', tail: [], cum: 0, count: 0, begin: '', noBegin: false, zero: 0, nextAt: 0, fetchedAt: 0, lastT: 0, last: null, cn: 0, cl: 0 });
+const kmOf = (x) => ((x.last && x.last[6] > 0 ? x.last[6] : x.cum) / 1000);
+const pubEvent = (ev) => ev ? { id: ev.id, name: ev.name, status: ev.status, startedAt: ev.startedAt, endedAt: ev.endedAt || null } : null;
+function lastObj(a) { return a ? { t: a[0], lat: a[1], lon: a[2], alt: a[3], hr: a[4], speed: a[5], dist: a[6] } : null; }
+function thin(arr, max) {
+  if (arr.length <= max) return arr;
+  const step = Math.ceil(arr.length / max), out = [];
+  for (let i = 0; i < arr.length; i += step) out.push(arr[i]);
+  if (out[out.length - 1] !== arr[arr.length - 1]) out.push(arr[arr.length - 1]);
+  return out;
+}
+
+export class Store {
+  constructor(state) { this.s = state.storage; }
+
+  async flush(eid, id, x) {
+    if (!x.tail.length) return;
+    const s = this.s;
+    let n = x.cn || 0;
+    const cur = x.cl ? ((await s.get(ck(eid, id, n))) || []) : [];
+    let all = cur.concat(x.tail);
+    while (all.length > CHUNK_MAX) { await s.put(ck(eid, id, n), all.slice(0, CHUNK_MAX)); all = all.slice(CHUNK_MAX); n++; }
+    await s.put(ck(eid, id, n), all);
+    x.cn = n; x.cl = all.length; x.tail = [];
+  }
+
+  // Ambil satu pelari dari sumbernya dan tambahkan titik barunya. Kebenaran data tidak bergantung pada parameter `begin`:
+  // titik selalu disaring dengan waktu terakhir yang sudah tersimpan; begin hanya untuk menghemat unduhan.
+  async pollOne(eid, run, x, ctx) {
+    const now = Date.now();
+    x.fetchedAt = now;
+    x.src = detect(run.url);
+    const verify = x.zero >= 8; // begin tidak memberi titik baru 8 kali berturut-turut: uji dengan unduhan penuh
+    const begin = (!x.noBegin && !verify && x.lastT && x.begin) ? x.begin : '';
+    const label = x.src === 'garmin' ? 'Garmin' : 'COROS';
+    let res, text;
+    try { res = await upstream(run.url, begin, ctx); text = await res.text(); }
+    catch (e) { x.status = 'error'; x.message = String((e && e.message) || e); return; }
+    const code = res.status;
+    if (code >= 400) {
+      if (begin && (code === 400 || code === 422)) { x.noBegin = true; x.begin = ''; x.note = 'Garmin menolak parameter begin; memakai unduhan penuh tiap 5 menit.'; return; }
+      if (code === 404 || code === 410) { x.status = 'ended'; x.message = 'Sesi berakhir atau tidak ditemukan'; return; }
+      x.status = 'error'; x.message = label + ' merespons HTTP ' + code + (code === 403 ? ' (ditolak)' : ''); return;
+    }
+    let j = null;
+    try { j = JSON.parse(text); } catch (e) { /* bukan JSON murni */ }
+    if (!j && x.src === 'coros') j = LTParse.jsonFromHtml(text);
+    if (!j) { x.status = 'error'; x.message = 'Respons ' + label + ' bukan JSON'; return; }
+    let pts = [];
+    if (x.src === 'garmin' && Array.isArray(j.trackPoints)) {
+      for (const o of j.trackPoints) { const p = LTParse.normPoint(o); if (p) pts.push(p); }
+    } else pts = LTParse.extractPoints(j);
+    if (pts.some((p) => !p.t)) { // tanpa cap waktu (COROS): anggap satu cuplikan posisi sekarang
+      const q = pts[pts.length - 1];
+      const moved = !x.last || x.last[1] !== q.lat || x.last[2] !== q.lon;
+      pts = moved ? [Object.assign({}, q, { t: now, traw: undefined })] : [];
+    }
+    pts.sort((a, b) => a.t - b.t);
+    const looksFull = !!begin && x.count >= 20 && pts.length >= Math.max(20, x.count * 0.8);
+    if (looksFull) { x.noBegin = true; x.note = 'Garmin mengirim seluruh riwayat; pelari ini diperbarui tiap 5 menit.'; }
+    const fresh = pts.filter((p) => p.t > x.lastT);
+    if (fresh.length) {
+      if (verify) { x.noBegin = true; x.note = 'Parameter begin tidak andal; memakai unduhan penuh tiap 5 menit.'; }
+      x.zero = 0;
+    } else if (begin) x.zero++;
+    else if (verify) x.zero = 0;
+    for (const p of fresh) {
+      if (x.last) x.cum += hav(x.last[1], x.last[2], p.lat, p.lon);
+      x.last = [p.t, +p.lat.toFixed(6), +p.lon.toFixed(6), p.alt, p.hr, p.speed, p.dist];
+      x.tail.push(x.last);
+      x.lastT = p.t;
+    }
+    x.count += fresh.length;
+    if (pts.length) { const lt = pts[pts.length - 1].traw; if (lt !== undefined && lt !== null) x.begin = String(lt); }
+    if (x.count) { x.status = 'live'; x.message = ''; }
+    else if (x.src === 'coros') { x.status = 'unsupported'; x.message = 'Belum bisa membaca data dari link COROS ini.'; }
+    else { x.status = 'waiting'; x.message = 'Belum ada titik GPS'; }
+    if (x.src === 'garmin' && /"eventTypes"\s*:\s*\[[^\]]*"END"/.test(text)) { x.status = 'ended'; x.message = 'Aktivitas selesai'; }
+    if ((looksFull || x.noBegin || !begin) && text.length > 300000) x.nextAt = now + 300000;
+    if (x.tail.length >= FLUSH_AT || x.status === 'ended') await this.flush(eid, run.id, x);
+  }
+
+  async collect(ev) {
+    const s = this.s;
+    const runners = (await s.get('runners')) || [];
+    const live = (await s.get('live:' + ev.id)) || { runners: {} };
+    const now = Date.now();
+    const rsOf = (id) => live.runners[id] || (live.runners[id] = newRs());
+    const due = runners.filter((r) => { const x = rsOf(r.id); return x.status !== 'ended' && !(x.nextAt > now); })
+      .sort((a, b) => rsOf(a.id).fetchedAt - rsOf(b.id).fetchedAt).slice(0, PER_TICK);
+    const ctx = { n: 0 };
+    await pool(due.map((r) => () => this.pollOne(ev.id, r, rsOf(r.id), ctx)), POOL);
+    live.updatedAt = Date.now();
+    await s.put('live:' + ev.id, live);
+    if (runners.length && runners.every((r) => rsOf(r.id).status === 'ended')) await this.finish(ev);
+  }
+
+  async finish(ev) {
+    const s = this.s;
+    const live = (await s.get('live:' + ev.id)) || { runners: {} };
+    for (const id of Object.keys(live.runners)) await this.flush(ev.id, id, live.runners[id]);
+    await s.put('live:' + ev.id, live);
+    const runners = (await s.get('runners')) || [];
+    ev.runners = [];
+    for (const r of runners) {
+      const x = live.runners[r.id] || newRs();
+      const sm = await this.summarize(ev, r.id);
+      ev.runners.push({ id: r.id, name: r.name, color: r.color, status: x.status, km: kmOf(x), last: lastObj(x.last), firstT: sm.firstT, lastT: sm.lastT, hourly: sm.hourly });
+    }
+    ev.status = 'finished'; ev.endedAt = Date.now();
+    await s.put('event', ev);
+    await s.put('ev:' + ev.id, ev);
+    const events = (await s.get('events')) || [];
+    if (!events.some((e) => e.id === ev.id)) events.unshift({ id: ev.id, name: ev.name, startedAt: ev.startedAt, endedAt: ev.endedAt, n: ev.runners.length });
+    await s.put('events', events);
+    await s.deleteAlarm();
+  }
+
+  // Ringkasan per pelari: waktu pertama/terakhir dan jarak per jam sejak mulai event (dari titik tersimpan, satu pelari sekali baca).
+  async summarize(ev, rid) {
+    const hourly = []; let firstT = null, lastT = null, prev = null;
+    for (const [, rows] of await this.s.list({ prefix: 'trk:' + ev.id + ':' + rid + ':' })) {
+      for (const a of rows) {
+        if (firstT === null) firstT = a[0];
+        lastT = a[0];
+        if (prev) {
+          const h = Math.min(59, Math.max(0, Math.floor((a[0] - ev.startedAt) / 3600000)));
+          while (hourly.length <= h) hourly.push(0);
+          const d = hav(prev[1], prev[2], a[1], a[2]);
+          if (d < 500) hourly[h] += d; // lompatan GPS tidak masuk akal diabaikan
+        }
+        prev = a;
+      }
+    }
+    return { firstT, lastT, hourly: hourly.map((m) => +(m / 1000).toFixed(2)) };
+  }
+
+  async pointsOf(eid, rid) {
+    const out = [];
+    for (const [, rows] of await this.s.list({ prefix: 'trk:' + eid + ':' + rid + ':' })) for (const a of rows) out.push(a);
+    const live = await this.s.get('live:' + eid);
+    const x = live && live.runners[rid];
+    if (x && x.tail) for (const a of x.tail) out.push(a);
+    return out;
+  }
+
+  // Ekspor: gpx / csv per pelari, atau json untuk seluruh event (runner='all').
+  async exportData(b) {
+    const s = this.s;
+    const cur = await s.get('event');
+    const eid = String(b.event || (cur && cur.id) || '');
+    const ev = cur && cur.id === eid ? cur : await s.get('ev:' + eid);
+    if (!ev) return new Response(JSON.stringify({ error: 'Event tidak ditemukan' }), { status: 404 });
+    const names = {};
+    for (const r of (ev.runners || (await s.get('runners')) || [])) names[r.id] = r.name;
+    const slug = (t) => String(t || 'x').replace(/[^\w.-]+/g, '_').slice(0, 40);
+    const head = (type, ext, base) => ({ 'Content-Type': type + '; charset=utf-8', 'Content-Disposition': 'attachment; filename="' + base + '.' + ext + '"', 'Cache-Control': 'no-store' });
+    const iso = (t) => new Date(t).toISOString();
+    if (b.runner === 'all' || b.fmt === 'json') {
+      const parts = ['{"event":' + JSON.stringify({ id: ev.id, name: ev.name, startedAt: ev.startedAt, endedAt: ev.endedAt || null }) + ',"fields":["t","lat","lon","alt","hr","speed","dist"],"runners":['];
+      let first = true;
+      const ids = b.runner === 'all' ? Object.keys(names) : [String(b.runner)];
+      for (const rid of ids) {
+        const pts = await this.pointsOf(eid, rid);
+        parts.push((first ? '' : ',') + '{"id":' + JSON.stringify(rid) + ',"name":' + JSON.stringify(names[rid] || rid) + ',"points":' + JSON.stringify(pts) + '}');
+        first = false;
+      }
+      parts.push(']}');
+      return new Response(parts.join(''), { headers: head('application/json', 'json', slug(ev.name) + (b.runner === 'all' ? '' : '-' + slug(names[b.runner]))) });
+    }
+    const rid = String(b.runner || '');
+    if (!names[rid]) return new Response(JSON.stringify({ error: 'Pelari tidak ditemukan' }), { status: 404 });
+    const pts = await this.pointsOf(eid, rid);
+    const base = slug(ev.name) + '-' + slug(names[rid]);
+    if (b.fmt === 'csv') {
+      const lines = ['waktu_utc,lat,lon,alt_m,hr_bpm,speed_mps,jarak_m'];
+      for (const a of pts) lines.push([iso(a[0]), a[1], a[2], a[3] ?? '', a[4] ?? '', a[5] ?? '', a[6] ?? ''].join(','));
+      return new Response(lines.join('\n'), { headers: head('text/csv', 'csv', base) });
+    }
+    const esc = (t) => String(t).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
+    const g = ['<?xml version="1.0" encoding="UTF-8"?>', '<gpx version="1.1" creator="Live Track Map" xmlns="http://www.topografix.com/GPX/1/1">',
+      '<metadata><name>' + esc(ev.name) + '</name></metadata>', '<trk><name>' + esc(names[rid]) + '</name><trkseg>'];
+    for (const a of pts) g.push('<trkpt lat="' + a[1] + '" lon="' + a[2] + '">' + (a[3] != null ? '<ele>' + a[3] + '</ele>' : '') + '<time>' + iso(a[0]) + '</time></trkpt>');
+    g.push('</trkseg></trk></gpx>');
+    return new Response(g.join('\n'), { headers: head('application/gpx+xml', 'gpx', base) });
+  }
+
+  async markHandled(p) {
+    if (!p || !p.messageId) return;
+    const h = (await this.s.get('handled')) || [];
+    h.push(p.messageId);
+    await this.s.put('handled', h.slice(-500));
+  }
+
+  async alarm() {
+    const s = this.s;
+    const ev = await s.get('event');
+    if (!ev || ev.status !== 'running') return;
+    const interval = (((await s.get('settings')) || {}).interval) || 30;
+    try { await this.collect(ev); } catch (e) { await s.put('lastError', String((e && e.message) || e) + ' @' + new Date().toISOString()); }
+    const cur = await s.get('event');
+    if (cur && cur.status === 'running') await s.setAlarm(Date.now() + interval * 1000);
+  }
+  async fetch(req) {
+    const b = await req.json();
+    const s = this.s;
+    const out = (o) => new Response(JSON.stringify(o === undefined ? null : o));
+    const bad = (m) => out({ error: m });
+    const runners = (await s.get('runners')) || [];
+    const routes = (await s.get('routes')) || [];
+    const pending = (await s.get('pending')) || [];   // antrean link dari email, menunggu konfirmasi admin
+    let primary = (await s.get('primary')) || null;
+    if (!routes.some((r) => r.id === primary)) primary = routes.length ? routes[0].id : null;
+    const settings = Object.assign({ interval: 30 }, (await s.get('settings')) || {});
+    const newId = () => crypto.randomUUID().slice(0, 8);
+
+    switch (b.op) {
+      case 'get': return out({ runners, pending, routes, primary, settings, event: (await s.get('event')) || null, events: (await s.get('events')) || [] });
+      case 'live': {
+        const ev = await s.get('event');
+        if (!ev) return out({ event: null, interval: settings.interval, runners: {} });
+        const live = (await s.get('live:' + ev.id)) || { runners: {} };
+        const rs = {};
+        for (const [id, x] of Object.entries(live.runners)) {
+          rs[id] = { status: x.status, message: x.message, src: x.src, note: x.note || '', fetchedAt: x.fetchedAt, count: x.count, km: kmOf(x), last: lastObj(x.last) };
+        }
+        return out({ event: pubEvent(ev), interval: settings.interval, runners: rs, updatedAt: live.updatedAt || 0 });
+      }
+      case 'tracks': {
+        const cur = await s.get('event');
+        const eid = String(b.event || (cur && cur.id) || '');
+        const ev = cur && cur.id === eid ? cur : await s.get('ev:' + eid);
+        if (!ev) return out({ event: null, tracks: {} });
+        const rows = await s.list({ prefix: 'trk:' + eid + ':' });
+        const by = {};
+        for (const [k, v] of rows) { const rid = k.split(':')[2]; (by[rid] = by[rid] || []).push(...v); }
+        const live = (await s.get('live:' + eid)) || { runners: {} };
+        for (const [rid, x] of Object.entries(live.runners)) if (x.tail && x.tail.length) (by[rid] = by[rid] || []).push(...x.tail);
+        const tracks = {};
+        for (const [rid, arr] of Object.entries(by)) tracks[rid] = thin(arr, MAX_SEND).map((a) => [Math.round(a[0] / 1000), a[1], a[2]]);
+        return out({ event: Object.assign(pubEvent(ev), { runners: ev.runners || null }), tracks });
+      }
+      case 'export': return this.exportData(b);
+      case 'startEvent': {
+        const ev = await s.get('event');
+        if (ev && ev.status === 'running') return bad('Event "' + ev.name + '" masih berjalan. Akhiri dulu.');
+        const name = cleanName(b.name, '');
+        if (!name) return bad('Nama event wajib diisi');
+        if (!runners.length) return bad('Tambahkan pelari dulu');
+        const id = newId();
+        await s.put('event', { id, name, status: 'running', startedAt: Date.now() });
+        await s.put('live:' + id, { runners: {} });
+        await s.setAlarm(Date.now() + 500);
+        return out({ ok: true, id });
+      }
+      case 'endEvent': {
+        const ev = await s.get('event');
+        if (!ev || ev.status !== 'running') return bad('Tidak ada event yang berjalan');
+        await this.finish(ev);
+        return out({ ok: true });
+      }
+      case 'deleteEvent': {
+        const cur = await s.get('event');
+        if (cur && cur.id === b.id && cur.status === 'running') return bad('Event masih berjalan');
+        for (const k of (await s.list({ prefix: 'trk:' + String(b.id) + ':' })).keys()) await s.delete(k);
+        await s.delete('live:' + String(b.id)); await s.delete('ev:' + String(b.id));
+        await s.put('events', ((await s.get('events')) || []).filter((e) => e.id !== b.id));
+        if (cur && cur.id === b.id) await s.delete('event');
+        return out({ ok: true });
+      }
+      case 'setSettings': {
+        if (b.interval !== undefined) {
+          const iv = +b.interval;
+          if (![10, 15, 30, 60].includes(iv)) return bad('Interval tidak valid');
+          settings.interval = iv;
+        }
+        if (b.useGpx !== undefined) settings.useGpx = !!b.useGpx;
+        await s.put('settings', settings);
+        return out({ ok: true });
+      }
+      case 'route': return out(await s.get('route:' + String(b.id)));
+      case 'ingest': {
+        const url = validRunnerUrl(b.url);
+        if (!url) return bad('Link tidak valid (butuh livetrack.garmin.com/session/…/token/… atau s.coros.com)');
+        const rejected = (await s.get('rejected')) || [];
+        if (runners.some((r) => r.url === url)) return out({ ok: true, status: 'duplicate', message: 'Sudah menjadi pelari' });
+        if (pending.some((p) => p.url === url)) return out({ ok: true, status: 'duplicate', message: 'Sudah ada di antrean' });
+        if (rejected.includes(url)) return out({ ok: true, status: 'duplicate', message: 'Pernah ditolak admin' });
+        if (pending.length >= 200) return bad('Antrean penuh (200). Proses atau tolak sebagian dulu.');
+        const email = String(b.senderEmail || '').slice(0, 120);
+        const entry = {
+          id: newId(),
+          name: cleanName(b.runnerName, '') || guessName(b.subject, b.fromName, email) || 'Pelari baru',
+          email, platform: detect(url), url, messageId: String(b.messageId || '').slice(0, 40) || undefined,
+          subject: String(b.subject || '').slice(0, 150),
+          receivedAt: Number.isFinite(Date.parse(b.receivedAt)) ? new Date(b.receivedAt).toISOString() : new Date().toISOString(),
+        };
+        pending.unshift(entry);
+        await s.put('pending', pending);
+        return out({ ok: true, status: 'queued', id: entry.id, name: entry.name });
+      }
+      // Sinkron dengan Gmail: items = SEMUA email LiveTrack yang masih belum dibaca. Yang sudah diputuskan admin dikembalikan
+      // di markRead (Apps Script menandainya terbaca); yang sudah dibaca/hilang dari Gmail dibuang dari antrean.
+      case 'sync': {
+        const items = (Array.isArray(b.items) ? b.items : []).slice(0, 200);
+        const rejected = (await s.get('rejected')) || [];
+        const handled = (await s.get('handled')) || [];
+        const markRead = [], seen = new Set();
+        let queued = 0, dup = 0, invalid = 0;
+        for (const it of items) {
+          const mid = String((it && it.messageId) || '').slice(0, 40);
+          if (!mid) { invalid++; continue; }
+          seen.add(mid);
+          const url = validRunnerUrl(it.url);
+          if (!url) { invalid++; markRead.push(mid); continue; }
+          if (handled.includes(mid) || rejected.includes(url) || runners.some((r) => r.url === url)) { markRead.push(mid); continue; }
+          if (pending.some((p) => p.url === url)) { dup++; continue; }
+          if (pending.length >= 200) continue;
+          const email = String(it.senderEmail || '').slice(0, 120);
+          pending.unshift({
+            id: newId(), messageId: mid,
+            name: cleanName(it.runnerName, '') || guessName(it.subject, it.fromName, email) || 'Pelari baru',
+            email, platform: detect(url), url,
+            subject: String(it.subject || '').slice(0, 150),
+            receivedAt: Number.isFinite(Date.parse(it.receivedAt)) ? new Date(it.receivedAt).toISOString() : new Date().toISOString(),
+          });
+          queued++;
+        }
+        const keep = pending.filter((p) => !p.messageId || seen.has(p.messageId));
+        const pruned = pending.length - keep.length;
+        if (queued || pruned) await s.put('pending', keep);
+        return out({ ok: true, queued, dup, invalid, pruned, markRead });
+      }
+      case 'approvePending': {
+        const i = pending.findIndex((p) => p.id === b.id);
+        if (i < 0) return bad('Item antrean tidak ditemukan');
+        const p = pending[i];
+        if (runners.some((r) => r.url === p.url)) { pending.splice(i, 1); await this.markHandled(p); await s.put('pending', pending); return bad('Link ini sudah menjadi pelari'); }
+        if (runners.length >= 100) return bad('Maksimal 100 pelari');
+        runners.push({ id: newId(), name: cleanName(b.name, p.name), url: p.url, color: OKCOLOR.test(b.color) ? b.color : '#e6194b' });
+        pending.splice(i, 1);
+        await this.markHandled(p);
+        await s.put('runners', runners);
+        await s.put('pending', pending);
+        return out({ ok: true });
+      }
+      case 'rejectPending': {
+        const p = pending.find((x) => x.id === b.id);
+        if (!p) return bad('Item antrean tidak ditemukan');
+        const rejected = (await s.get('rejected')) || [];
+        rejected.push(p.url);
+        await s.put('rejected', rejected.slice(-300));
+        await this.markHandled(p);
+        await s.put('pending', pending.filter((x) => x.id !== b.id));
+        return out({ ok: true });
+      }
+      case 'addRunner': {
+        if (runners.length >= 100) return bad('Maksimal 100 pelari');
+        const url = validRunnerUrl(b.url);
+        if (!url) return bad('Link tidak valid. Pakai link livetrack.garmin.com (…/session/…/token/…) atau s.coros.com');
+        if (runners.some((r) => r.url === url)) return bad('Link ini sudah ditambahkan');
+        runners.push({ id: newId(), name: cleanName(b.name, 'Pelari ' + (runners.length + 1)), url, color: OKCOLOR.test(b.color) ? b.color : '#e6194b' });
+        await s.put('runners', runners);
+        return out({ ok: true });
+      }
+      case 'importRunners': {
+        let added = 0, dup = 0, bad_ = 0;
+        for (const it of (Array.isArray(b.items) ? b.items : []).slice(0, 200)) {
+          const url = validRunnerUrl(it && it.url);
+          if (!url) { bad_++; continue; }
+          if (runners.some((r) => r.url === url)) { dup++; continue; }
+          if (runners.length >= 100) { bad_++; continue; }
+          runners.push({ id: newId(), name: cleanName(it.name, 'Pelari ' + (runners.length + 1)), url, color: OKCOLOR.test(it.color) ? it.color : '#e6194b' });
+          added++;
+        }
+        await s.put('runners', runners);
+        return out({ ok: true, added, dup, bad: bad_ });
+      }
+      case 'updateRunner': {
+        const r = runners.find((x) => x.id === b.id);
+        if (!r) return bad('Pelari tidak ditemukan');
+        if (b.name !== undefined) r.name = cleanName(b.name, r.name);
+        if (b.color !== undefined && OKCOLOR.test(b.color)) r.color = b.color;
+        if (b.url !== undefined) {
+          const url = validRunnerUrl(b.url);
+          if (!url) return bad('Link tidak valid');
+          if (r.url !== url) {
+            r.url = url;
+            const ev = await s.get('event');
+            if (ev) { const live = await s.get('live:' + ev.id); if (live && live.runners[r.id]) { await this.flush(ev.id, r.id, live.runners[r.id]); const nx = newRs(); nx.cn = (live.runners[r.id].cn || 0) + 1; live.runners[r.id] = nx; await s.put('live:' + ev.id, live); } }
+          }
+        }
+        await s.put('runners', runners);
+        return out({ ok: true });
+      }
+      case 'removeRunner': {
+        await s.put('runners', runners.filter((x) => x.id !== b.id));
+        return out({ ok: true });
+      }
+      case 'addRoute': {
+        if (routes.length >= 10) return bad('Maksimal 10 rute GPX');
+        const rt = b.route || {};
+        const segs = []; let n = 0;
+        for (const seg of (Array.isArray(rt.segs) ? rt.segs : []).slice(0, 50)) {
+          if (!Array.isArray(seg)) continue;
+          const cs = [];
+          for (const p of seg.slice(0, 5000)) {
+            if (Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]) && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180) cs.push([+(+p[0]).toFixed(5), +(+p[1]).toFixed(5)]);
+          }
+          if (cs.length > 1) { segs.push(cs); n += cs.length; }
+        }
+        if (!n) return bad('Rute tidak berisi titik');
+        if (n > 6000) return bad('Rute terlalu besar');
+        const wpts = [];
+        for (const w of (Array.isArray(rt.wpts) ? rt.wpts : []).slice(0, 200)) {
+          if (w && isFinite(w.lat) && isFinite(w.lon)) wpts.push({ lat: +(+w.lat).toFixed(5), lon: +(+w.lon).toFixed(5), name: cleanName(w.name, '') });
+        }
+        const id = newId();
+        const meta = { id, name: cleanName(rt.name, 'Rute ' + (routes.length + 1)), km: Math.max(0, +rt.km || 0), color: OKCOLOR.test(rt.color) ? rt.color : '#7c3aed', n };
+        await s.put('route:' + id, { segs, wpts });
+        routes.push(meta);
+        await s.put('routes', routes);
+        return out({ ok: true, id });
+      }
+      case 'removeRoute': {
+        await s.delete('route:' + String(b.id));
+        await s.put('routes', routes.filter((r) => r.id !== b.id));
+        return out({ ok: true });
+      }
+      case 'setPrimary': {
+        if (!routes.some((r) => r.id === b.id)) return bad('Rute tidak ditemukan');
+        await s.put('primary', b.id);
+        return out({ ok: true });
+      }
+      default: return bad('Operasi tidak dikenal');
+    }
+  }
+}
+
+const ADMIN_OPS = ['addRunner', 'importRunners', 'updateRunner', 'removeRunner', 'addRoute', 'removeRoute', 'setPrimary', 'approvePending', 'rejectPending', 'setSettings', 'startEvent', 'endEvent', 'deleteEvent'];
+
+export default {
+  async fetch(request, env) {
+    const u = new URL(request.url);
+    try {
+      // Penerima link dari Google Apps Script (email live track). Rahasia: secret INGEST_SECRET (Authorization: Bearer ...).
+      // Dua alamat diterima: POST /api/ingest dan POST / (agar URL Apps Script lama tetap jalan).
+      if (request.method === 'POST' && (u.pathname === '/api/ingest' || u.pathname === '/' || u.pathname === '/api/sync')) {
+        if (!env.INGEST_SECRET) return fail('INGEST_SECRET belum diset di Worker', 503);
+        const h = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+        if (!safeEq(h, env.INGEST_SECRET)) { await new Promise((r) => setTimeout(r, 600)); return fail('Unauthorized', 401); }
+        if (u.pathname === '/api/sync') {
+          const sb = await request.json().catch(() => null);
+          if (!sb || !Array.isArray(sb.items)) return fail('Body harus {items:[...]}');
+          const sr = await storeCall(env, { op: 'sync', items: sb.items });
+          STATE = null;
+          return jsonRes(sr);
+        }
+        const b = await request.json().catch(() => null);
+        if (!b || typeof b !== 'object') return fail('Body harus JSON');
+        if (!validRunnerUrl(b.liveTrackUrl)) return fail('liveTrackUrl tidak valid (butuh livetrack.garmin.com/session/…/token/… atau s.coros.com)');
+        const r = await storeCall(env, { op: 'ingest', url: b.liveTrackUrl, runnerName: b.runnerName, fromName: b.fromName, senderEmail: b.senderEmail, subject: b.subject, receivedAt: b.receivedAt, messageId: b.messageId });
+        STATE = null;
+        return jsonRes(r, r.status === 'queued' ? 201 : 200);
+      }
+      if (u.pathname === '/' || u.pathname === '/index.html') {
+        return new Response(INDEX_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
+      }
+      if (u.pathname === '/healthz') return new Response('ok');
+
+      if (u.pathname === '/api/login' && request.method === 'POST') {
+        const b = await request.json().catch(() => ({}));
+        const t = await login(env, b.user, b.pass);
+        if (!t) { await new Promise((r) => setTimeout(r, 600)); return fail('User atau password salah', 401); }
+        return jsonRes(t);
+      }
+
+      // Daftar pelari + rute. Tamu TIDAK menerima link/token pelari.
+      if (u.pathname === '/api/config') {
+        const admin = await isAdmin(request, env);
+        const st = await getState(env, admin);
+        const runners = admin ? st.runners : st.runners.map((r) => ({ id: r.id, name: r.name, color: r.color }));
+        const useGpx = !(st.settings && st.settings.useGpx === false);
+        const showRoutes = admin || useGpx; // tamu tidak menerima rute bila admin mematikan GPX
+        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, useGpx, routes: showRoutes ? st.routes : [], primary: showRoutes ? st.primary : null, interval: (st.settings && st.settings.interval) || 30, event: pubEvent(st.event), events: st.events || [] });
+      }
+      if (u.pathname === '/api/route') {
+        if (!(await isAdmin(request, env))) {
+          const st = await getState(env, false);
+          if (st.settings && st.settings.useGpx === false) return fail('Rute tidak tersedia', 404);
+        }
+        const d = await storeCall(env, { op: 'route', id: u.searchParams.get('id') || '' });
+        return d ? jsonRes(d) : fail('Rute tidak ditemukan', 404);
+      }
+      if (u.pathname === '/api/admin' && request.method === 'POST') {
+        if (!(await isAdmin(request, env))) return fail('Perlu login admin', 401);
+        const b = await request.json();
+        if (!ADMIN_OPS.includes(b.op)) return fail('Operasi tidak dikenal');
+        const r = await storeCall(env, b);
+        STATE = null; MEMO.clear();
+        return jsonRes(r);
+      }
+
+      // Keadaan terkini semua pelari (kecil; dipakai semua penonton tiap interval).
+      if (u.pathname === '/api/live') {
+        return jsonRes(await memo('live', async () => [await storeCall(env, { op: 'live' }), 5000]));
+      }
+      // Jejak (garis) semua pelari untuk satu event; tanpa ?event= = event terkini. Event selesai tidak berubah lagi.
+      if (u.pathname === '/api/tracks') {
+        const eid = (u.searchParams.get('event') || '').slice(0, 20);
+        return jsonRes(await memo('tr:' + eid, async () => {
+          const d = await storeCall(env, { op: 'tracks', event: eid });
+          return [d, d.event && d.event.status === 'finished' ? 600000 : 20000];
+        }));
+      }
+
+      // Ekspor jejak (admin): gpx/csv per pelari, json per pelari atau seluruh event. Respons dari Durable Object diteruskan apa adanya.
+      if (u.pathname === '/api/export') {
+        if (!(await isAdmin(request, env))) return fail('Perlu login admin', 401);
+        const q = u.searchParams;
+        const r = await storeStub(env).fetch('https://store/', { method: 'POST', body: JSON.stringify({ op: 'export', event: (q.get('event') || '').slice(0, 20), runner: (q.get('runner') || '').slice(0, 20), fmt: q.get('fmt') || 'gpx' }) });
+        return new Response(r.body, { status: r.status, headers: r.headers });
+      }
+
+      // Alat uji: tampilkan jawaban mentah API LiveTrack (token/cookie disamarkan).
+      if (u.pathname === '/api/debug') {
+        const url = u.searchParams.get('url') || '';
+        if (detect(url) !== 'garmin') return jsonRes({ error: 'Debug hanya untuk link Garmin' });
+        const begin = u.searchParams.get('begin') || '';
+        const { sid, token } = garminIds(url);
+        const ctx = { n: 0 };
+        const out = [];
+        const redact = (t) => { t = token ? t.split(token).join('<TOKEN>') : t; return CSRF && CSRF.token ? t.split(CSRF.token).join('<CSRF>') : t; };
+        const peek = async (name, cu, hdr) => {
+          try {
+            const res = await fetchUp(cu, ctx, hdr);
+            const head = await readHead(res, 1800);
+            out.push({ name, url: redact(cu), status: res.status, type: res.headers.get('content-type'), head: redact(head.slice(0, 1800)) });
+            return res.status;
+          } catch (e) { out.push({ name, url: redact(cu), error: String((e && e.message) || e) }); }
+        };
+        let c = null;
+        try {
+          c = await getCsrf(ctx, true);
+          out.push({ name: 'csrf', ok: true, tokenLength: c.token.length, cookieCount: c.cookie ? c.cookie.split(';').length : 0 });
+        } catch (e) { out.push({ name: 'csrf', ok: false, error: String((e && e.message) || e) }); }
+        // Hitung titik pada tiap respons (tanpa mengurai JSON) untuk menguji format parameter begin.
+        const count = async (name, cu, hdr) => {
+          try {
+            const res = await fetchUp(cu, ctx, hdr);
+            const text = await readHead(res, 400000);
+            const m = text.match(/"dateTime":"[^"]+"/g) || [];
+            out.push({ name, url: redact(cu), status: res.status, points: m.length, first: m[0], last: m[m.length - 1], cut: text.length >= 400000, head: m.length ? undefined : redact(text.slice(0, 300)) });
+          } catch (e) { out.push({ name, url: redact(cu), error: String((e && e.message) || e) }); }
+        };
+        if (c) {
+          const H = csrfHeaders(c, url);
+          const t = Date.now() - 120000; // 2 menit lalu
+          await count('semua titik', trackUrl(sid, token, ''), H);
+          await count('begin=ISO (2 mnt lalu)', trackUrl(sid, token, new Date(t).toISOString()), H);
+          await count('begin=epoch ms', trackUrl(sid, token, String(t)), H);
+          await count('begin=epoch detik', trackUrl(sid, token, String(Math.floor(t / 1000))), H);
+          if (begin) await count('begin=' + begin, trackUrl(sid, token, begin), H);
+          await peek('tanpa header CSRF', trackUrl(sid, token, ''), { Accept: 'application/json' });
+        }
+        return new Response(JSON.stringify(out, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+      }
+
+      return new Response('Not found', { status: 404 });
+    } catch (e) {
+      return fail(String((e && e.message) || e), 500);
+    }
+  },
+};
