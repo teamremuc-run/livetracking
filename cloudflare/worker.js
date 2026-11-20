@@ -285,8 +285,9 @@ function validRunnerUrl(u) {
   u = String(u || '').trim();
   if (u.length > 600 || !hostAllowed(u) || !detect(u)) return null;
   if (detect(u) === 'garmin' && !/\/session\/[\w.-]+\/token\/[\w.-]+/.test(u)) return null;
-  // COROS: hanya link live (s./live./t.coros.com/<kode>); halaman lain seperti faq.coros.com ditolak.
-  if (detect(u) === 'coros' && !/^https:\/\/(?:s|live|t)\.coros\.com\/[\w-]{3,}/i.test(u)) return null;
+  // COROS: link pendek (s./live./t.coros.com/<kode>, dialihkan COROS ke bentuk panjang) atau bentuk panjangnya
+  // (faq.coros.com/share/safety?id=...&key=...). Halaman coros.com lain ditolak.
+  if (detect(u) === 'coros' && !/^https:\/\/(?:(?:s|live|t)\.coros\.com\/[\w-]{3,}|faq\.coros\.com\/share\/safety\?.*\bkey=)/i.test(u)) return null;
   return u;
 }
 

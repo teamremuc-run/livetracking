@@ -89,6 +89,8 @@ function cleanUrl(u) {
 const LINK_PATTERNS = [
   { platform: 'garmin', re: /https?:\/\/livetrack\.garmin\.com\/session\/[\w.-]+\/token\/[\w.-]+/i },
   { platform: 'coros', re: /https?:\/\/(?:s|live|t)\.coros\.com\/[\w-]{3,}(?:\?[\w%.=&;-]*)?/i },
+  // cadangan: bentuk panjang hasil pengalihan link pendek COROS (hanya dipakai bila link pendek tidak ada di email)
+  { platform: 'coros', re: /https?:\/\/faq\.coros\.com\/share\/safety\?[^\s"'<>\\]*\bkey=[^\s"'<>\\]*/i },
 ];
 
 // Email dari COROS membungkus link dengan pelacak (mis. awstrack.me/L0/https:%2F%2Fs.coros.com%2Fxxx/1/...).
@@ -100,8 +102,9 @@ function decodeWrapped(text) {
 }
 
 function extractLiveTrackUrl(text) {
-  for (const variant of [text, decodeWrapped(text)]) {
-    for (const p of LINK_PATTERNS) {
+  const variants = [text, decodeWrapped(text)];
+  for (const p of LINK_PATTERNS) {          // urutan pola = prioritas (link pendek sebelum link panjang)
+    for (const variant of variants) {
       const m = variant.match(p.re);
       if (m) return { platform: p.platform, url: cleanUrl(m[0]) };
     }
