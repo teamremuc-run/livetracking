@@ -120,6 +120,68 @@ function jsonRes(obj, status) {
 }
 const fail = (msg, status) => jsonRes({ error: msg }, status || 400);
 
+// ---------------- COROS ----------------
+// Alur (diamati dari tautan asli): s.coros.com/<kode> --302--> faq.coros.com/share/safety?id=<id>&key=<key>&regionId=<n>
+// halaman itu memanggil https://fastflow.coros.com/sos/location/query?id=&key= -> JSON {result:'0000', data:{name, expired,
+// sosStatus, updateTimestamp, locationFileList:[{url,size}], mergeFileUrl, mergeFileSize}}; titik lokasi ada di file .gz (S3).
+// Isi file .gz BELUM pernah dilihat; LTParse.extractFromText mencoba beberapa format. Cek lewat /api/debug?url=<link> (admin).
+const COROS_API = 'https://fastflow.coros.com/sos/location/query';
+const COROS_FILE_HOST = /^coros-[\w-]+\.s3[\w.-]*\.amazonaws\.com$/i;
+const COROS_MAX_FILES = 6;
+const fileKey = (u) => String(u).split('?')[0];
+
+async function corosShare(url, ctx) {
+  let u = new URL(url);
+  for (let hop = 0; hop < 4 && !(u.hostname === 'faq.coros.com' && u.searchParams.get('key')); hop++) {
+    if (!hostAllowed(u.toString())) throw new Error('Host tidak diizinkan');
+    if (++ctx.n > MAX_SUBREQ) throw new Error('Terlalu banyak subrequest');
+    const res = await fetch(u.toString(), { redirect: 'manual', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
+    const loc = res.headers.get('location');
+    if (res.body) res.body.cancel();
+    if (res.status === 404 || res.status === 410) { const e = new Error('Sesi COROS berakhir atau tidak ditemukan'); e.ended = true; throw e; }
+    if (!(res.status >= 300 && res.status < 400 && loc)) break;
+    u = new URL(loc, u);
+  }
+  const id = u.searchParams.get('id'), key = u.searchParams.get('key');
+  if (!id || !key) throw new Error('Link COROS tidak menuju halaman pelacakan (id/key tidak ditemukan)');
+  return { id, key, region: u.searchParams.get('regionId') || '' };
+}
+async function corosQuery(sh, ctx) {
+  const api = COROS_API + '?id=' + encodeURIComponent(sh.id) + '&key=' + encodeURIComponent(sh.key);
+  const res = await fetchUp(api, ctx, { Accept: 'application/json' });
+  const text = await res.text();
+  if (res.status === 404 || res.status === 410) { const e = new Error('Sesi COROS berakhir'); e.ended = true; throw e; }
+  if (res.status >= 400) throw new Error('COROS merespons HTTP ' + res.status);
+  let j; try { j = JSON.parse(text); } catch (e) { throw new Error('Respons COROS bukan JSON'); }
+  if (j.result && j.result !== '0000') throw new Error('COROS: ' + (j.message || j.result));
+  return j.data || {};
+}
+function corosFiles(d) {
+  const out = [];
+  (Array.isArray(d.locationFileList) ? d.locationFileList : []).forEach((f) => {
+    const url = typeof f === 'string' ? f : (f && (f.url || f.fileUrl || f.locationFileUrl)) || Object.values(f || {}).find((v) => typeof v === 'string' && /^https:/.test(v));
+    if (url) out.push({ url, size: (f && (f.size || f.fileSize)) || 0 });
+  });
+  return out.sort((a, b) => fileKey(a.url) < fileKey(b.url) ? -1 : 1);
+}
+async function corosFileBytes(url, ctx) {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' || !COROS_FILE_HOST.test(u.hostname)) throw new Error('Host file lokasi COROS tidak dikenal');
+  if (++ctx.n > MAX_SUBREQ) throw new Error('Terlalu banyak subrequest');
+  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
+  if (!res.ok) { if (res.body) res.body.cancel(); throw new Error('File lokasi COROS HTTP ' + res.status); }
+  if (+res.headers.get('content-length') > 5e6) { if (res.body) res.body.cancel(); throw new Error('File lokasi COROS terlalu besar'); }
+  return new Uint8Array(await res.arrayBuffer());
+}
+async function bytesToText(buf) {
+  if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+    const ab = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    return new TextDecoder().decode(ab);
+  }
+  return new TextDecoder().decode(buf); // sudah dibuka otomatis oleh fetch (Content-Encoding: gzip) atau memang teks
+}
+const hexHead = (buf, n) => [...buf.slice(0, n)].map((b) => b.toString(16).padStart(2, '0')).join(' ');
+
 // ---------------- Login admin ----------------
 // User: admin. Password: "admin" + jam(hh) + tanggal(dd) + bulan(mm) menurut WIB (UTC+7), mis. 20 Nov pukul 06.xx -> admin062011.
 // Jam sebelumnya juga diterima agar tidak gagal saat pergantian jam. Token sesi berlaku 24 jam, ditandatangani HMAC.
@@ -190,16 +252,35 @@ async function memo(key, fn) {
 }
 
 const OKCOLOR = /^#[0-9a-f]{6}$/i;
+// Nama dianggap duplikat jika sama setelah dinormalkan, atau salah satunya memuat yang lain ("Rizal" ~ "Rizal Dwi Putra").
+const normName = (n) => String(n || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
+function sameName(a, b) {
+  const x = normName(a), y = normName(b);
+  if (!x || !y) return false;
+  return x === y || (Math.min(x.length, y.length) >= 3 && (x.includes(y) || y.includes(x)));
+}
+// Warna otomatis (sudut emas pada roda warna) supaya pelari yang diterima otomatis tetap mudah dibedakan.
+function autoColor(n) {
+  const h = (n * 137.508) % 360, s = 0.7, l = 0.45, a = s * Math.min(l, 1 - l);
+  const f = (v) => { const k = (v + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1))); };
+  const x = (v) => Math.round(255 * f(v)).toString(16).padStart(2, '0');
+  return '#' + x(0) + x(8) + x(4);
+}
 function cleanName(n, fallback) { return String(n || '').trim().slice(0, 60) || fallback; }
 function validRunnerUrl(u) {
   u = String(u || '').trim();
   if (u.length > 600 || !hostAllowed(u) || !detect(u)) return null;
   if (detect(u) === 'garmin' && !/\/session\/[\w.-]+\/token\/[\w.-]+/.test(u)) return null;
+  // COROS: link pendek (s./live./t.coros.com/<kode>, dialihkan COROS ke bentuk panjang) atau bentuk panjangnya
+  // (faq.coros.com/share/safety?id=...&key=...). Halaman coros.com lain ditolak.
+  if (detect(u) === 'coros' && !/^https:\/\/(?:(?:s|live|t)\.coros\.com\/[\w-]{3,}|faq\.coros\.com\/share\/safety\?.*\bkey=)/i.test(u)) return null;
   return u;
 }
 
 // Tebak nama pelari dari email: subjek ("Rizal invited you to ...") lalu nama pengirim (kecuali akun otomatis Garmin/COROS).
 function guessName(subject, fromName, email) {
+  const c = String(subject || '').match(/location sharing from\s+(.{2,50}?)\s*$/i); // COROS: "Real-time location sharing from bayukarna"
+  if (c) return cleanName(c[1], '');
   const w = String(subject || '').match(/^\s*Watch\s+(.{2,50}?)(?:['\u2019]s|['\u2019])\s+LiveTrack/i); // "Watch Rizal's LiveTrack"
   if (w) return cleanName(w[1], '');
   const m = String(subject || '').match(/^\s*(.{2,50}?)\s+(?:has\s+)?(?:invited you|wants you|sent you|shared|is sharing|mengundang|membagikan)/i);
@@ -224,6 +305,25 @@ function hav(la1, lo1, la2, lo2) {
   const a = Math.sin((la2 - la1) * r / 2) ** 2 + Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin((lo2 - lo1) * r / 2) ** 2;
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
 }
+// Jarak terdekat (meter) titik ke garis rute. Proyeksi lokal (cukup akurat untuk jarak ratusan meter sampai beberapa km).
+function distToRoute(segs, lat, lon) {
+  const M = 111320, k = Math.cos(lat * Math.PI / 180);
+  let best = Infinity;
+  for (const seg of segs) {
+    for (let i = 1; i < seg.length; i++) {
+      const ax = (seg[i - 1][1] - lon) * k * M, ay = (seg[i - 1][0] - lat) * M;
+      const bx = (seg[i][1] - lon) * k * M, by = (seg[i][0] - lat) * M;
+      const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+      const t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+      const d = Math.hypot(ax + t * dx, ay + t * dy);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+const OFF_ALERT_M = 2000;   // peringatan jika pelari lebih jauh dari ini dari rute acuan
+const OFF_CLEAR_M = 1500;   // dianggap kembali ke jalur jika lebih dekat dari ini (hysteresis; mencegah peringatan berulang)
+const OFF_CONFIRM = 2;      // butuh 2 pengecekan berturut-turut dengan titik baru (cegah lonjakan GPS)
 async function pool(tasks, n) {
   let i = 0;
   await Promise.all(Array.from({ length: Math.min(n, tasks.length) }, async () => {
@@ -232,7 +332,7 @@ async function pool(tasks, n) {
 }
 const newRs = () => ({ status: 'waiting', message: '', tail: [], cum: 0, count: 0, begin: '', noBegin: false, zero: 0, nextAt: 0, fetchedAt: 0, lastT: 0, last: null, cn: 0, cl: 0 });
 const kmOf = (x) => ((x.last && x.last[6] > 0 ? x.last[6] : x.cum) / 1000);
-const pubEvent = (ev) => ev ? { id: ev.id, name: ev.name, status: ev.status, startedAt: ev.startedAt, endedAt: ev.endedAt || null } : null;
+const pubEvent = (ev) => ev ? { id: ev.id, name: ev.name, status: ev.status, startedAt: ev.startedAt || null, startAt: ev.startAt || null, endAt: ev.endAt || null, endedAt: ev.endedAt || null } : null;
 function lastObj(a) { return a ? { t: a[0], lat: a[1], lon: a[2], alt: a[3], hr: a[4], speed: a[5], dist: a[6] } : null; }
 function thin(arr, max) {
   if (arr.length <= max) return arr;
@@ -264,6 +364,7 @@ export class Store {
     x.src = detect(run.url);
     const verify = x.zero >= 8; // begin tidak memberi titik baru 8 kali berturut-turut: uji dengan unduhan penuh
     const begin = (!x.noBegin && !verify && x.lastT && x.begin) ? x.begin : '';
+    if (x.src === 'coros') return this.pollCoros(eid, run, x, ctx, now);
     const label = x.src === 'garmin' ? 'Garmin' : 'COROS';
     let res, text;
     try { res = await upstream(run.url, begin, ctx); text = await res.text(); }
@@ -312,6 +413,127 @@ export class Store {
     if (x.tail.length >= FLUSH_AT || x.status === 'ended') await this.flush(eid, run.id, x);
   }
 
+  async pollCoros(eid, run, x, ctx, now) {
+    let pts = [];
+    try {
+      if (!x.cShare) x.cShare = await corosShare(run.url, ctx);
+      let d;
+      try { d = await corosQuery(x.cShare, ctx); } catch (e) { if (!e.ended) x.cShare = null; throw e; } // id/key mungkin kedaluwarsa: ambil ulang dari link pendek
+      x.cMeta = { name: d.name || '', sos: d.sosStatus, upd: d.updateTimestamp, exp: d.expired };
+      if (d.expired) { x.status = 'ended'; x.message = 'Sesi COROS berakhir'; await this.flush(eid, run.id, x); return; }
+      const seen = new Set(x.cSeen || []);
+      let list = corosFiles(d).filter((f) => !seen.has(fileKey(f.url)));
+      if (!corosFiles(d).length && d.mergeFileUrl && d.mergeFileSize > 120 && !seen.has(fileKey(d.mergeFileUrl))) list = [{ url: d.mergeFileUrl }];
+      let unknown = '';
+      for (const f of list.slice(0, COROS_MAX_FILES)) {
+        const buf = await corosFileBytes(f.url, ctx);
+        const text = await bytesToText(buf);
+        const got = LTParse.extractFromText(text);
+        if (!got.length && buf.length > 0 && !/^\s*$/.test(text)) unknown = text.slice(0, 120).replace(/[^\x20-\x7e]/g, '?');
+        pts = pts.concat(got);
+        seen.add(fileKey(f.url));
+      }
+      x.cSeen = [...seen].slice(-200);
+      if (unknown) x.note = 'Format file lokasi COROS belum dikenali: ' + unknown;
+      if (pts.some((p) => !p.t)) { // tanpa cap waktu: pakai waktu pembaruan terakhir dari COROS
+        const q = pts[pts.length - 1];
+        const moved = !x.last || x.last[1] !== q.lat || x.last[2] !== q.lon;
+        pts = moved ? [Object.assign({}, q, { t: (d.updateTimestamp ? d.updateTimestamp * 1000 : now), traw: undefined })] : [];
+      }
+    } catch (e) {
+      if (e && e.ended) { x.status = 'ended'; x.message = String(e.message); await this.flush(eid, run.id, x); return; }
+      x.status = 'error'; x.message = String((e && e.message) || e); return;
+    }
+    pts.sort((a, b) => a.t - b.t);
+    const fresh = pts.filter((p) => p.t > x.lastT);
+    for (const p of fresh) {
+      if (x.last) x.cum += hav(x.last[1], x.last[2], p.lat, p.lon);
+      x.last = [p.t, +p.lat.toFixed(6), +p.lon.toFixed(6), p.alt, p.hr, p.speed, p.dist];
+      x.tail.push(x.last);
+      x.lastT = p.t;
+    }
+    x.count += fresh.length;
+    if (x.count) { x.status = 'live'; x.message = ''; if (!/belum dikenali/.test(x.note || '')) x.note = x.note || ''; else if (fresh.length) x.note = ''; }
+    else if (x.note && /belum dikenali/.test(x.note)) { x.status = 'unsupported'; x.message = 'Format data COROS belum dikenali (admin: buka /api/debug?url=…).'; }
+    else { x.status = 'waiting'; x.message = 'Belum ada titik GPS'; }
+    if (x.tail.length >= FLUSH_AT) await this.flush(eid, run.id, x);
+  }
+
+  // Link pelari diganti: simpan jejak lama, mulai pembacaan baru untuk link baru.
+  async resetLive(rid) {
+    const s = this.s;
+    const ev = await s.get('event');
+    if (!ev) return;
+    const live = await s.get('live:' + ev.id);
+    if (live && live.runners[rid]) {
+      await this.flush(ev.id, rid, live.runners[rid]);
+      const nx = newRs(); nx.cn = (live.runners[rid].cn || 0) + 1;
+      live.runners[rid] = nx;
+      await s.put('live:' + ev.id, live);
+    }
+  }
+
+  // Saat event BERJALAN: semua permintaan di antrean diterima otomatis, kecuali yang perlu keputusan manual
+  // (nama mirip pelari lain/antrean lain, atau nama tidak bisa dikenali dari email). Mengembalikan jumlah yang diterima.
+  async autoApprove() {
+    const s = this.s;
+    const ev = await s.get('event');
+    if (!ev || ev.status !== 'running') return 0;
+    const runners = (await s.get('runners')) || [];
+    const pending = (await s.get('pending')) || [];
+    if (!pending.length) return 0;
+    const handled = (await s.get('handled')) || [];
+    let n = 0, changed = false;
+    const kept = [];
+    for (const p of [...pending].reverse()) { // dari yang terlama
+      const dup = runners.find((r) => sameName(r.name, p.name));
+      if (p.named !== false && !dup && runners.length < 100 && !runners.some((r) => r.url === p.url)) {
+        runners.push({ id: crypto.randomUUID().slice(0, 8), name: p.name, url: p.url, color: autoColor(runners.length) });
+        if (p.messageId) handled.push(p.messageId);
+        n++; changed = true;
+      } else {
+        const dn = dup ? dup.name : undefined;
+        if (p.dup !== dn) { p.dup = dn; p.dupId = dup ? dup.id : undefined; changed = true; }
+        kept.unshift(p);
+      }
+    }
+    if (changed) {
+      await s.put('runners', runners);
+      await s.put('pending', kept);
+      await s.put('handled', handled.slice(-500));
+    }
+    return n;
+  }
+
+  // Peringatan keluar jalur: titik terbaru pelari > OFF_ALERT_M dari rute acuan (2 pengecekan berturut-turut) -> satu peringatan.
+  // Peringatan menunggu di 'alerts' sampai diambil dan di-ack oleh Apps Script (yang mengirim email).
+  async checkOff(ev, pairs) {
+    const s = this.s;
+    if (((await s.get('settings')) || {}).useGpx === false) return;
+    const routes = (await s.get('routes')) || [];
+    let pid = (await s.get('primary')) || null;
+    if (!routes.some((r) => r.id === pid)) pid = routes.length ? routes[0].id : null;
+    if (!pid) return;
+    const rt = await s.get('route:' + pid);
+    if (!rt || !rt.segs) return;
+    const fresh = [];
+    for (const [r, x] of pairs) {
+      if (!x.last || x.last[0] === x.offT || x.status === 'ended') continue;
+      x.offT = x.last[0];
+      if (Date.now() - x.last[0] > 900000) continue; // titik basi (>15 menit): bukan alasan untuk alarm
+      const d = distToRoute(rt.segs, x.last[1], x.last[2]);
+      x.offD = Math.round(d);
+      if (d > OFF_ALERT_M) {
+        x.offN = (x.offN || 0) + 1;
+        if (x.offN >= OFF_CONFIRM && !x.off) {
+          x.off = true;
+          fresh.push({ id: crypto.randomUUID().slice(0, 8), kind: 'offroute', at: Date.now(), runnerId: r.id, name: r.name, distM: Math.round(d), lat: x.last[1], lon: x.last[2], t: x.last[0], event: ev.name, route: (routes.find((q) => q.id === pid) || {}).name || '' });
+        }
+      } else if (d < OFF_CLEAR_M) { x.offN = 0; x.off = false; }
+    }
+    if (fresh.length) await s.put('alerts', fresh.concat((await s.get('alerts')) || []).slice(0, 100));
+  }
+
   async collect(ev) {
     const s = this.s;
     const runners = (await s.get('runners')) || [];
@@ -322,6 +544,7 @@ export class Store {
       .sort((a, b) => rsOf(a.id).fetchedAt - rsOf(b.id).fetchedAt).slice(0, PER_TICK);
     const ctx = { n: 0 };
     await pool(due.map((r) => () => this.pollOne(ev.id, r, rsOf(r.id), ctx)), POOL);
+    try { await this.checkOff(ev, due.map((r) => [r, rsOf(r.id)])); } catch (e) { await s.put('lastError', 'checkOff: ' + String((e && e.message) || e)); }
     live.updatedAt = Date.now();
     await s.put('live:' + ev.id, live);
     if (runners.length && runners.every((r) => rsOf(r.id).status === 'ended')) await this.finish(ev);
@@ -426,12 +649,25 @@ export class Store {
 
   async alarm() {
     const s = this.s;
-    const ev = await s.get('event');
-    if (!ev || ev.status !== 'running') return;
+    let ev = await s.get('event');
+    if (!ev) return;
+    const now = Date.now();
+    if (ev.status === 'scheduled') { // timer mulai
+      if (now < ev.startAt) { await s.setAlarm(ev.startAt); return; }
+      ev.status = 'running'; ev.startedAt = now;
+      await s.put('event', ev);
+      await s.put('live:' + ev.id, { runners: {} });
+      await this.autoApprove();
+    }
+    if (ev.status !== 'running') return;
     const interval = (((await s.get('settings')) || {}).interval) || 30;
     try { await this.collect(ev); } catch (e) { await s.put('lastError', String((e && e.message) || e) + ' @' + new Date().toISOString()); }
     const cur = await s.get('event');
-    if (cur && cur.status === 'running') await s.setAlarm(Date.now() + interval * 1000);
+    if (!cur || cur.status !== 'running') return;
+    if (cur.endAt && Date.now() >= cur.endAt) { await this.finish(cur); return; } // timer selesai: satu putaran terakhir sudah dijalankan
+    let next = Date.now() + interval * 1000;
+    if (cur.endAt && cur.endAt < next) next = cur.endAt;
+    await s.setAlarm(next);
   }
   async fetch(req) {
     const b = await req.json();
@@ -475,18 +711,32 @@ export class Store {
       case 'export': return this.exportData(b);
       case 'startEvent': {
         const ev = await s.get('event');
-        if (ev && ev.status === 'running') return bad('Event "' + ev.name + '" masih berjalan. Akhiri dulu.');
+        if (ev && (ev.status === 'running' || ev.status === 'scheduled')) return bad('Event "' + ev.name + '" masih ' + (ev.status === 'running' ? 'berjalan' : 'terjadwal') + '. Akhiri/batalkan dulu.');
         const name = cleanName(b.name, '');
         if (!name) return bad('Nama event wajib diisi');
-        if (!runners.length) return bad('Tambahkan pelari dulu');
+        const now = Date.now();
+        const startAt = +b.startAt > 0 ? +b.startAt : 0;
+        const endAt = +b.endAt > 0 ? +b.endAt : 0;
+        if (endAt && endAt <= Math.max(now, startAt)) return bad('Waktu selesai harus setelah waktu mulai');
+        if (endAt && endAt > now + 14 * 86400000) return bad('Waktu selesai terlalu jauh (maks 14 hari)');
         const id = newId();
-        await s.put('event', { id, name, status: 'running', startedAt: Date.now() });
+        if (startAt > now + 5000) { // timer mulai: server menunggu sampai waktunya
+          await s.put('event', { id, name, status: 'scheduled', startAt, endAt: endAt || null });
+          await s.setAlarm(startAt);
+          return out({ ok: true, id, scheduled: true });
+        }
+        await s.put('event', { id, name, status: 'running', startedAt: now, endAt: endAt || null });
         await s.put('live:' + id, { runners: {} });
-        await s.setAlarm(Date.now() + 500);
+        await this.autoApprove(); // event live: antrean yang menunggu langsung diproses
+        await s.setAlarm(now + 500);
         return out({ ok: true, id });
       }
       case 'endEvent': {
         const ev = await s.get('event');
+        if (ev && ev.status === 'scheduled') { // batalkan jadwal
+          await s.delete('event'); await s.deleteAlarm();
+          return out({ ok: true, cancelled: true });
+        }
         if (!ev || ev.status !== 'running') return bad('Tidak ada event yang berjalan');
         await this.finish(ev);
         return out({ ok: true });
@@ -501,9 +751,12 @@ export class Store {
         return out({ ok: true });
       }
       case 'setSettings': {
-        const iv = +b.interval;
-        if (![10, 15, 30, 60].includes(iv)) return bad('Interval tidak valid');
-        settings.interval = iv;
+        if (b.interval !== undefined) {
+          const iv = +b.interval;
+          if (![10, 15, 30, 60].includes(iv)) return bad('Interval tidak valid');
+          settings.interval = iv;
+        }
+        if (b.useGpx !== undefined) settings.useGpx = !!b.useGpx;
         await s.put('settings', settings);
         return out({ ok: true });
       }
@@ -546,9 +799,12 @@ export class Store {
           if (pending.some((p) => p.url === url)) { dup++; continue; }
           if (pending.length >= 200) continue;
           const email = String(it.senderEmail || '').slice(0, 120);
+          const guessed = cleanName(it.runnerName, '') || guessName(it.subject, it.fromName, email);
+          const dupOf = guessed ? (runners.find((r) => sameName(r.name, guessed)) || pending.find((p) => sameName(p.name, guessed))) : null;
           pending.unshift({
             id: newId(), messageId: mid,
-            name: cleanName(it.runnerName, '') || guessName(it.subject, it.fromName, email) || 'Pelari baru',
+            name: guessed || 'Pelari baru', named: !!guessed,
+            dup: dupOf ? dupOf.name : undefined, dupId: dupOf && runners.includes(dupOf) ? dupOf.id : undefined,
             email, platform: detect(url), url,
             subject: String(it.subject || '').slice(0, 150),
             receivedAt: Number.isFinite(Date.parse(it.receivedAt)) ? new Date(it.receivedAt).toISOString() : new Date().toISOString(),
@@ -558,13 +814,30 @@ export class Store {
         const keep = pending.filter((p) => !p.messageId || seen.has(p.messageId));
         const pruned = pending.length - keep.length;
         if (queued || pruned) await s.put('pending', keep);
-        return out({ ok: true, queued, dup, invalid, pruned, markRead });
+        const auto = await this.autoApprove();
+        return out({ ok: true, queued, dup, invalid, pruned, auto, markRead, alerts: ((await s.get('alerts')) || []).slice(0, 20) });
+      }
+      case 'ackAlerts': {
+        const ids = new Set(Array.isArray(b.ids) ? b.ids.map(String) : []);
+        await s.put('alerts', ((await s.get('alerts')) || []).filter((a) => !ids.has(a.id)));
+        return out({ ok: true });
       }
       case 'approvePending': {
         const i = pending.findIndex((p) => p.id === b.id);
         if (i < 0) return bad('Item antrean tidak ditemukan');
         const p = pending[i];
         if (runners.some((r) => r.url === p.url)) { pending.splice(i, 1); await this.markHandled(p); await s.put('pending', pending); return bad('Link ini sudah menjadi pelari'); }
+        if (b.replaceId) { // permintaan dari pelari yang sudah ada (mis. memulai ulang jam): ganti link pelari itu, jangan buat pelari baru
+          const t = runners.find((r) => r.id === b.replaceId);
+          if (!t) return bad('Pelari yang akan diganti tidak ditemukan');
+          t.url = p.url;
+          pending.splice(i, 1);
+          await this.markHandled(p);
+          await this.resetLive(t.id);
+          await s.put('runners', runners);
+          await s.put('pending', pending);
+          return out({ ok: true, replaced: t.name });
+        }
         if (runners.length >= 100) return bad('Maksimal 100 pelari');
         runners.push({ id: newId(), name: cleanName(b.name, p.name), url: p.url, color: OKCOLOR.test(b.color) ? b.color : '#e6194b' });
         pending.splice(i, 1);
@@ -615,8 +888,7 @@ export class Store {
           if (!url) return bad('Link tidak valid');
           if (r.url !== url) {
             r.url = url;
-            const ev = await s.get('event');
-            if (ev) { const live = await s.get('live:' + ev.id); if (live && live.runners[r.id]) { await this.flush(ev.id, r.id, live.runners[r.id]); const nx = newRs(); nx.cn = (live.runners[r.id].cn || 0) + 1; live.runners[r.id] = nx; await s.put('live:' + ev.id, live); } }
+            await this.resetLive(r.id);
           }
         }
         await s.put('runners', runners);
@@ -674,10 +946,14 @@ export default {
     try {
       // Penerima link dari Google Apps Script (email live track). Rahasia: secret INGEST_SECRET (Authorization: Bearer ...).
       // Dua alamat diterima: POST /api/ingest dan POST / (agar URL Apps Script lama tetap jalan).
-      if (request.method === 'POST' && (u.pathname === '/api/ingest' || u.pathname === '/' || u.pathname === '/api/sync')) {
+      if (request.method === 'POST' && (u.pathname === '/api/ingest' || u.pathname === '/' || u.pathname === '/api/sync' || u.pathname === '/api/ack')) {
         if (!env.INGEST_SECRET) return fail('INGEST_SECRET belum diset di Worker', 503);
         const h = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
         if (!safeEq(h, env.INGEST_SECRET)) { await new Promise((r) => setTimeout(r, 600)); return fail('Unauthorized', 401); }
+        if (u.pathname === '/api/ack') {
+          const ab = await request.json().catch(() => null);
+          return jsonRes(await storeCall(env, { op: 'ackAlerts', ids: ab && ab.ids }));
+        }
         if (u.pathname === '/api/sync') {
           const sb = await request.json().catch(() => null);
           if (!sb || !Array.isArray(sb.items)) return fail('Body harus {items:[...]}');
@@ -709,9 +985,15 @@ export default {
         const admin = await isAdmin(request, env);
         const st = await getState(env, admin);
         const runners = admin ? st.runners : st.runners.map((r) => ({ id: r.id, name: r.name, color: r.color }));
-        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, routes: st.routes, primary: st.primary, interval: (st.settings && st.settings.interval) || 30, event: pubEvent(st.event), events: st.events || [] });
+        const useGpx = !(st.settings && st.settings.useGpx === false);
+        const showRoutes = admin || useGpx; // tamu tidak menerima rute bila admin mematikan GPX
+        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, useGpx, routes: showRoutes ? st.routes : [], primary: showRoutes ? st.primary : null, interval: (st.settings && st.settings.interval) || 30, event: pubEvent(st.event), events: st.events || [] });
       }
       if (u.pathname === '/api/route') {
+        if (!(await isAdmin(request, env))) {
+          const st = await getState(env, false);
+          if (st.settings && st.settings.useGpx === false) return fail('Rute tidak tersedia', 404);
+        }
         const d = await storeCall(env, { op: 'route', id: u.searchParams.get('id') || '' });
         return d ? jsonRes(d) : fail('Rute tidak ditemukan', 404);
       }
@@ -748,7 +1030,33 @@ export default {
       // Alat uji: tampilkan jawaban mentah API LiveTrack (token/cookie disamarkan).
       if (u.pathname === '/api/debug') {
         const url = u.searchParams.get('url') || '';
-        if (detect(url) !== 'garmin') return jsonRes({ error: 'Debug hanya untuk link Garmin' });
+        if (detect(url) === 'coros') {
+          if (!(await isAdmin(request, env))) return fail('Perlu login admin', 401);
+          const ctx = { n: 0 }, out = [];
+          let sh = null;
+          const red = (t) => { t = String(t); if (sh) { t = t.split(sh.key).join('<KEY>').split(sh.id).join('<ID>').split(encodeURIComponent(sh.id)).join('<ID>'); } return t; };
+          try {
+            sh = await corosShare(url, ctx);
+            out.push({ name: 'link -> id/key', ok: true, idLength: sh.id.length, keyLength: sh.key.length, region: sh.region });
+            const d = await corosQuery(sh, ctx);
+            out.push({ name: 'API query', data: JSON.parse(red(JSON.stringify(d, (k, v) => (typeof v === 'string' && /^https:/.test(v) ? fileKey(v) : v)))) });
+            const files = corosFiles(d);
+            if (!files.length && d.mergeFileUrl) files.push({ url: d.mergeFileUrl });
+            for (const f of files.slice(-3)) {
+              try {
+                const buf = await corosFileBytes(f.url, ctx);
+                const gz = buf[0] === 0x1f && buf[1] === 0x8b;
+                const text = await bytesToText(buf);
+                const pts = LTParse.extractFromText(text);
+                out.push({ name: 'file ' + fileKey(f.url).split('/').slice(-2).join('/'), bytes: buf.length, gzip: gz, decodedChars: text.length, points: pts.length,
+                  firstPoint: pts[0] && { lat: pts[0].lat, lon: pts[0].lon, t: pts[0].t }, lastPoint: pts.length && { lat: pts[pts.length - 1].lat, lon: pts[pts.length - 1].lon, t: pts[pts.length - 1].t },
+                  head: text.slice(0, 700), hex: hexHead(buf, 48) });
+              } catch (e) { out.push({ name: 'file ' + fileKey(f.url), error: String((e && e.message) || e) }); }
+            }
+          } catch (e) { out.push({ name: 'error', error: red((e && e.message) || e) }); }
+          return new Response(JSON.stringify(out, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+        }
+        if (detect(url) !== 'garmin') return jsonRes({ error: 'Debug hanya untuk link Garmin atau COROS' });
         const begin = u.searchParams.get('begin') || '';
         const { sid, token } = garminIds(url);
         const ctx = { n: 0 };

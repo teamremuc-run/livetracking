@@ -9,6 +9,7 @@
 //   INGEST_SECRET = sama persis dengan secret INGEST_SECRET di Worker
 const LABEL = 'LiveTrack';
 const MAX_THREADS = 50;
+const ALERT_EMAIL_DEFAULT = 'teamremuc@gmail.com'; // penerima peringatan; ganti lewat Script Property ALERT_EMAIL
 
 function processLiveTrackEmails() {
   const props = PropertiesService.getScriptProperties();
@@ -24,9 +25,10 @@ function processLiveTrackEmails() {
     for (const msg of thread.getMessages()) {
       if (!msg.isUnread()) continue;
       const subject = msg.getSubject() || '';
-      const found = extractLiveTrackUrl(msg.getPlainBody() + '\n' + msg.getBody());
+      const text = msg.getPlainBody() + '\n' + msg.getBody();
+      const found = extractLiveTrackUrl(text);
       if (!found) {
-        Logger.log('Tanpa link Garmin/COROS, ditandai terbaca: ' + subject);
+        Logger.log('Tanpa link live track, ditandai terbaca: ' + subject + ' | URL garmin/coros di email: ' + listCandidateUrls(text).join(' | '));
         msg.markRead();
         continue;
       }
@@ -69,8 +71,37 @@ function processLiveTrackEmails() {
   for (const id of r.markRead || []) {
     if (byId[id]) byId[id].markRead();
   }
+  sendAlerts(base, secret, r.alerts || [], props.getProperty('ALERT_EMAIL') || ALERT_EMAIL_DEFAULT);
   Logger.log('HTTP ' + code + ' unread=' + items.length + ' baru=' + r.queued + ' duplikat=' + r.dup +
     ' dibuang=' + r.pruned + ' ditandai terbaca=' + (r.markRead || []).length);
+}
+
+// Peringatan pelari keluar jalur (>2 km dari rute acuan). Satu email berisi semua peringatan pada putaran ini.
+// Setelah email terkirim, peringatan di-ack ke Worker supaya tidak dikirim lagi.
+function sendAlerts(base, secret, alerts, to) {
+  if (!alerts.length || !to) return;
+  const tz = 'Asia/Jakarta';
+  const fmt = (ms) => Utilities.formatDate(new Date(ms), tz, 'dd MMM HH:mm:ss') + ' WIB';
+  const lines = alerts.map((a) =>
+    '- ' + a.name + ': ' + (a.distM / 1000).toFixed(1) + ' km dari rute' + (a.route ? ' "' + a.route + '"' : '') +
+    '\n  Posisi terakhir ' + fmt(a.t) + '\n  https://www.google.com/maps/search/?api=1&query=' + a.lat + ',' + a.lon);
+  const ev = alerts[0].event ? ' (event: ' + alerts[0].event + ')' : '';
+  const subject = '[Live Track] ' + (alerts.length === 1 ? alerts[0].name + ' keluar jalur ' + (alerts[0].distM / 1000).toFixed(1) + ' km' : alerts.length + ' pelari keluar jalur');
+  const body = 'Pelari berikut lebih dari 2 km dari jalur' + ev + ':\n\n' + lines.join('\n\n') + '\n\nPeta: ' + base + '/';
+  try {
+    GmailApp.sendEmail(to, subject, body);
+  } catch (e) {
+    Logger.log('Gagal kirim email peringatan: ' + e); // tidak di-ack; dicoba lagi menit depan
+    return;
+  }
+  try {
+    UrlFetchApp.fetch(base + '/api/ack', {
+      method: 'post', contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + secret },
+      payload: JSON.stringify({ ids: alerts.map((a) => a.id) }), muteHttpExceptions: true,
+    });
+  } catch (e) { Logger.log('Gagal ack peringatan: ' + e); }
+  Logger.log('Email peringatan terkirim ke ' + to + ' (' + alerts.length + ' pelari)');
 }
 
 function parseFrom(raw) {
@@ -82,12 +113,36 @@ function cleanUrl(u) {
   return u.replace(/&amp;/g, '&').replace(/[)\].,;:!?]+$/, '');
 }
 
+// ---- Pola link live track. Jika Garmin/COROS mengubah bentuk link, cukup ubah daftar ini. ----
+// Garmin: https://livetrack.garmin.com/session/<id>/token/<token>
+// COROS : https://s.coros.com/<kode>   (juga live./t.coros.com). Hanya segmen pertama path; tanpa ekor pelacak.
+const LINK_PATTERNS = [
+  { platform: 'garmin', re: /https?:\/\/livetrack\.garmin\.com\/session\/[\w.-]+\/token\/[\w.-]+/i },
+  { platform: 'coros', re: /https?:\/\/(?:s|live|t)\.coros\.com\/[\w-]{3,}(?:\?[\w%.=&;-]*)?/i },
+  // cadangan: bentuk panjang hasil pengalihan link pendek COROS (hanya dipakai bila link pendek tidak ada di email)
+  { platform: 'coros', re: /https?:\/\/faq\.coros\.com\/share\/safety\?[^\s"'<>\\]*\bkey=[^\s"'<>\\]*/i },
+];
+
+// Email dari COROS membungkus link dengan pelacak (mis. awstrack.me/L0/https:%2F%2Fs.coros.com%2Fxxx/1/...).
+// Bentuk terenkode itu didekode dulu agar link aslinya terbaca.
+function decodeWrapped(text) {
+  return text.replace(/https?:%2F%2F[^\s"'<>&]+/gi, function (m) {
+    try { return decodeURIComponent(m); } catch (e) { return m; }
+  });
+}
+
 function extractLiveTrackUrl(text) {
-  // Garmin: https://livetrack.garmin.com/session/<id>/token/<token>
-  const g = text.match(/https?:\/\/livetrack\.garmin\.com\/session\/[\w.-]+\/token\/[\w.-]+/i);
-  if (g) return { platform: 'garmin', url: cleanUrl(g[0]) };
-  // COROS: s.coros.com (utama), juga live./t.coros.com
-  const c = text.match(/https?:\/\/(?:s|live|t)\.coros\.com\/[^\s"'<>\\]+/i);
-  if (c) return { platform: 'coros', url: cleanUrl(c[0]) };
+  const variants = [text, decodeWrapped(text)];
+  for (const p of LINK_PATTERNS) {          // urutan pola = prioritas (link pendek sebelum link panjang)
+    for (const variant of variants) {
+      const m = variant.match(p.re);
+      if (m) return { platform: p.platform, url: cleanUrl(m[0]) };
+    }
+  }
   return null;
+}
+
+// Untuk pelacakan masalah: daftar URL garmin/coros yang ada di email (tanpa memotong, hanya di log).
+function listCandidateUrls(text) {
+  return (decodeWrapped(text).match(/https?:\/\/[^\s"'<>]*(?:coros|garmin)\.com[^\s"'<>]*/gi) || []).slice(0, 5);
 }
