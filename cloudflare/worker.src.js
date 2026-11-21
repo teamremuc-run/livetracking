@@ -321,6 +321,24 @@ function distToRoute(segs, lat, lon) {
   }
   return best;
 }
+// Rute GPX milik EVENT: disimpan di 'routes:<eventId>' dan 'primary:<eventId>' (event tidak wajib punya rute).
+// Migrasi satu kali: rute global lama (kunci 'routes'/'primary') diambil alih oleh event yang sedang berjalan.
+async function eventRoutes(s, ev) {
+  if (!ev) return { routes: [], primary: null };
+  let routes = await s.get('routes:' + ev.id);
+  if (routes === undefined) {
+    const legacy = await s.get('routes');
+    if (legacy && legacy.length && (ev.status === 'running' || ev.status === 'scheduled')) {
+      routes = legacy; await s.put('routes:' + ev.id, legacy);
+      const lp = await s.get('primary'); if (lp) await s.put('primary:' + ev.id, lp);
+      await s.delete('routes'); await s.delete('primary');
+    } else routes = [];
+  }
+  let primary = (await s.get('primary:' + ev.id)) || null;
+  if (!routes.some((r) => r.id === primary)) primary = routes.length ? routes[0].id : null;
+  return { routes, primary };
+}
+const ACCEPT_M = 1500;      // pelari hasil terima-otomatis harus berada sejauh ini dari rute GPX event (sama dengan OFF_CLEAR_M); selain itu dihapus
 const OFF_ALERT_M = 2000;   // peringatan jika pelari lebih jauh dari ini dari rute acuan
 const OFF_CLEAR_M = 1500;   // dianggap kembali ke jalur jika lebih dekat dari ini (hysteresis; mencegah peringatan berulang)
 const OFF_CONFIRM = 2;      // butuh 2 pengecekan berturut-turut dengan titik baru (cegah lonjakan GPS)
@@ -473,13 +491,16 @@ export class Store {
     }
   }
 
-  // Saat event BERJALAN: semua permintaan di antrean diterima otomatis, kecuali yang perlu keputusan manual
+  // Saat event BERJALAN dan punya rute GPX: permintaan di antrean diterima otomatis, lalu lokasinya dicek (verifyNew); kecuali yang perlu keputusan manual
   // (nama mirip pelari lain/antrean lain, atau nama tidak bisa dikenali dari email). Mengembalikan jumlah yang diterima.
   async autoApprove() {
     const s = this.s;
     const ev = await s.get('event');
     if (!ev || ev.status !== 'running') return 0;
     const runners = (await s.get('runners')) || [];
+    // Terima-otomatis HANYA untuk event berjalan yang punya rute GPX (dan GPX tidak dimatikan). Selain itu antrean tetap menunggu admin.
+    if (((await s.get('settings')) || {}).useGpx === false) return 0;
+    if (!(await eventRoutes(s, ev)).routes.length) return 0;
     const pending = (await s.get('pending')) || [];
     if (!pending.length) return 0;
     const handled = (await s.get('handled')) || [];
@@ -488,7 +509,7 @@ export class Store {
     for (const p of [...pending].reverse()) { // dari yang terlama
       const dup = runners.find((r) => sameName(r.name, p.name));
       if (p.named !== false && !dup && runners.length < 100 && !runners.some((r) => r.url === p.url)) {
-        runners.push({ id: crypto.randomUUID().slice(0, 8), name: p.name, url: p.url, color: autoColor(runners.length) });
+        runners.push({ id: crypto.randomUUID().slice(0, 8), name: p.name, url: p.url, color: autoColor(runners.length), chk: true }); // chk: lokasi dicek setelah titik pertama
         if (p.messageId) handled.push(p.messageId);
         n++; changed = true;
       } else {
@@ -510,9 +531,7 @@ export class Store {
   async checkOff(ev, pairs) {
     const s = this.s;
     if (((await s.get('settings')) || {}).useGpx === false) return;
-    const routes = (await s.get('routes')) || [];
-    let pid = (await s.get('primary')) || null;
-    if (!routes.some((r) => r.id === pid)) pid = routes.length ? routes[0].id : null;
+    const pid = (await eventRoutes(s, ev)).primary;
     if (!pid) return;
     const rt = await s.get('route:' + pid);
     if (!rt || !rt.segs) return;
@@ -534,6 +553,36 @@ export class Store {
     if (fresh.length) await s.put('alerts', fresh.concat((await s.get('alerts')) || []).slice(0, 100));
   }
 
+  // Hapus pelari TANPA RIWAYAT: dari daftar, status live, dan semua titik jejaknya (tidak ada di arsip/ekspor).
+  async dropRunner(ev, id) {
+    const s = this.s;
+    for (const k of (await s.list({ prefix: 'trk:' + ev.id + ':' + id + ':' })).keys()) await s.delete(k);
+    const live = await s.get('live:' + ev.id);
+    if (live && live.runners[id]) { delete live.runners[id]; await s.put('live:' + ev.id, live); }
+  }
+
+  // Pelari hasil terima-otomatis: setelah titik pertamanya ada, cek jaraknya ke rute GPX event.
+  // Di dalam (<= ACCEPT_M) -> tetap; di luar -> langsung dihapus tanpa riwayat. Belum ada titik -> tunggu.
+  async verifyNew(ev, runners, live) {
+    const s = this.s;
+    if (!runners.some((r) => r.chk)) return;
+    const er = await eventRoutes(s, ev);
+    const useGpx = ((await s.get('settings')) || {}).useGpx !== false;
+    const segs = [];
+    if (useGpx) for (const m of er.routes) { const rt = await s.get('route:' + m.id); if (rt && rt.segs) segs.push(...rt.segs); }
+    let changed = false;
+    for (let i = runners.length - 1; i >= 0; i--) {
+      const r = runners[i];
+      if (!r.chk) continue;
+      if (!segs.length) { delete r.chk; changed = true; continue; } // GPX hilang/dimatikan: tidak bisa dicek, jadikan pelari biasa
+      const x = live.runners[r.id];
+      if (!x || !x.last) continue;
+      if (distToRoute(segs, x.last[1], x.last[2]) <= ACCEPT_M) { delete r.chk; changed = true; }
+      else { runners.splice(i, 1); delete live.runners[r.id]; await this.dropRunner(ev, r.id); changed = true; }
+    }
+    if (changed) await s.put('runners', runners);
+  }
+
   async collect(ev) {
     const s = this.s;
     const runners = (await s.get('runners')) || [];
@@ -545,6 +594,7 @@ export class Store {
     const ctx = { n: 0 };
     await pool(due.map((r) => () => this.pollOne(ev.id, r, rsOf(r.id), ctx)), POOL);
     try { await this.checkOff(ev, due.map((r) => [r, rsOf(r.id)])); } catch (e) { await s.put('lastError', 'checkOff: ' + String((e && e.message) || e)); }
+    try { await this.verifyNew(ev, runners, live); } catch (e) { await s.put('lastError', 'verifyNew: ' + String((e && e.message) || e)); }
     live.updatedAt = Date.now();
     await s.put('live:' + ev.id, live);
     if (runners.length && runners.every((r) => rsOf(r.id).status === 'ended')) await this.finish(ev);
@@ -557,7 +607,7 @@ export class Store {
     await s.put('live:' + ev.id, live);
     const runners = (await s.get('runners')) || [];
     ev.runners = [];
-    for (const r of runners) {
+    for (const r of runners.filter((q) => !q.chk)) {
       const x = live.runners[r.id] || newRs();
       const sm = await this.summarize(ev, r.id);
       ev.runners.push({ id: r.id, name: r.name, color: r.color, status: x.status, km: kmOf(x), last: lastObj(x.last), firstT: sm.firstT, lastT: sm.lastT, hourly: sm.hourly });
@@ -675,10 +725,11 @@ export class Store {
     const out = (o) => new Response(JSON.stringify(o === undefined ? null : o));
     const bad = (m) => out({ error: m });
     const runners = (await s.get('runners')) || [];
-    const routes = (await s.get('routes')) || [];
+    const evNow = await s.get('event');
+    const er = await eventRoutes(s, evNow);
+    const routes = er.routes;
     const pending = (await s.get('pending')) || [];   // antrean link dari email, menunggu konfirmasi admin
-    let primary = (await s.get('primary')) || null;
-    if (!routes.some((r) => r.id === primary)) primary = routes.length ? routes[0].id : null;
+    const primary = er.primary;
     const settings = Object.assign({ interval: 30 }, (await s.get('settings')) || {});
     const newId = () => crypto.randomUUID().slice(0, 8);
 
@@ -706,7 +757,8 @@ export class Store {
         for (const [rid, x] of Object.entries(live.runners)) if (x.tail && x.tail.length) (by[rid] = by[rid] || []).push(...x.tail);
         const tracks = {};
         for (const [rid, arr] of Object.entries(by)) tracks[rid] = thin(arr, MAX_SEND).map((a) => [Math.round(a[0] / 1000), a[1], a[2]]);
-        return out({ event: Object.assign(pubEvent(ev), { runners: ev.runners || null }), tracks });
+        const rr = await eventRoutes(s, ev);
+        return out({ event: Object.assign(pubEvent(ev), { runners: ev.runners || null }), tracks, routes: rr.routes, primary: rr.primary });
       }
       case 'export': return this.exportData(b);
       case 'startEvent': {
@@ -745,6 +797,8 @@ export class Store {
         const cur = await s.get('event');
         if (cur && cur.id === b.id && cur.status === 'running') return bad('Event masih berjalan');
         for (const k of (await s.list({ prefix: 'trk:' + String(b.id) + ':' })).keys()) await s.delete(k);
+        for (const r of ((await s.get('routes:' + String(b.id))) || [])) await s.delete('route:' + r.id);
+        await s.delete('routes:' + String(b.id)); await s.delete('primary:' + String(b.id));
         await s.delete('live:' + String(b.id)); await s.delete('ev:' + String(b.id));
         await s.put('events', ((await s.get('events')) || []).filter((e) => e.id !== b.id));
         if (cur && cur.id === b.id) await s.delete('event');
@@ -899,6 +953,7 @@ export class Store {
         return out({ ok: true });
       }
       case 'addRoute': {
+        if (!evNow || (evNow.status !== 'running' && evNow.status !== 'scheduled')) return bad('Rute GPX diunggah untuk event (berjalan atau terjadwal). Buat event dulu; GPX bersifat opsional.');
         if (routes.length >= 10) return bad('Maksimal 10 rute GPX');
         const rt = b.route || {};
         const segs = []; let n = 0;
@@ -920,17 +975,21 @@ export class Store {
         const meta = { id, name: cleanName(rt.name, 'Rute ' + (routes.length + 1)), km: Math.max(0, +rt.km || 0), color: OKCOLOR.test(rt.color) ? rt.color : '#7c3aed', n };
         await s.put('route:' + id, { segs, wpts });
         routes.push(meta);
-        await s.put('routes', routes);
+        await s.put('routes:' + evNow.id, routes);
+        await this.autoApprove(); // rute baru: antrean yang menunggu bisa diterima otomatis
         return out({ ok: true, id });
       }
       case 'removeRoute': {
+        if (!evNow || (evNow.status !== 'running' && evNow.status !== 'scheduled')) return bad('Rute hanya bisa diubah saat event berjalan atau terjadwal');
+        if (!routes.some((r) => r.id === b.id)) return bad('Rute tidak ditemukan');
         await s.delete('route:' + String(b.id));
-        await s.put('routes', routes.filter((r) => r.id !== b.id));
+        await s.put('routes:' + evNow.id, routes.filter((r) => r.id !== b.id));
         return out({ ok: true });
       }
       case 'setPrimary': {
+        if (!evNow || (evNow.status !== 'running' && evNow.status !== 'scheduled')) return bad('Rute hanya bisa diubah saat event berjalan atau terjadwal');
         if (!routes.some((r) => r.id === b.id)) return bad('Rute tidak ditemukan');
-        await s.put('primary', b.id);
+        await s.put('primary:' + evNow.id, b.id);
         return out({ ok: true });
       }
       default: return bad('Operasi tidak dikenal');
@@ -984,7 +1043,7 @@ export default {
       if (u.pathname === '/api/config') {
         const admin = await isAdmin(request, env);
         const st = await getState(env, admin);
-        const runners = admin ? st.runners : st.runners.map((r) => ({ id: r.id, name: r.name, color: r.color }));
+        const runners = admin ? st.runners : st.runners.filter((r) => !r.chk).map((r) => ({ id: r.id, name: r.name, color: r.color }));
         const useGpx = !(st.settings && st.settings.useGpx === false);
         const showRoutes = admin || useGpx; // tamu tidak menerima rute bila admin mematikan GPX
         return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, useGpx, routes: showRoutes ? st.routes : [], primary: showRoutes ? st.primary : null, interval: (st.settings && st.settings.interval) || 30, event: pubEvent(st.event), events: st.events || [] });
