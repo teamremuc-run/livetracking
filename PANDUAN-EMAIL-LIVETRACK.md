@@ -46,7 +46,7 @@ curl -X POST https://livetracking.teamremuc.workers.dev/api/ingest \
 1. script.google.com (akun Gmail yang sama) → New project → tempel isi `Code.gs`.
 2. ⚙ Project Settings → **Script Properties** → tambah:
    - `WORKER_URL` = `https://livetracking.teamremuc.workers.dev` (akhiran `/api/ingest` juga masih diterima)
-   - `INGEST_SECRET` = sama persis dengan di Worker
+   - `INGEST_SECRET` = 2bcfacb96c62b54a2aad297477dd8597
 3. Pilih fungsi `processLiveTrackEmails` → Run → beri izin (Review permissions → Advanced → Go to project → Allow).
 4. Triggers (ikon jam) → Add Trigger → `processLiveTrackEmails` · Time-driven · Minutes timer · Every minute → Save.
 5. Cek hasil di View → Executions / log, contoh: `HTTP 200 unread=3 baru=1 duplikat=2 dibuang=0 ditandai terbaca=0`.

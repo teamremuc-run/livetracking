@@ -172,7 +172,6 @@
     <details id="gpx">
       <summary>Rute GPX</summary>
       <div id="gpx-admin" class="row" hidden>
-        <label title="Jika dimatikan, rute tidak tampil di peta dan tidak dipakai mengurutkan pelari (untuk semua pengguna)"><input type="checkbox" id="gpx-use"> Pakai rute GPX</label>
         <button id="gpx-btn" type="button" class="primary">Unggah file GPX</button>
         <input id="gpx-file" type="file" accept=".gpx,.xml,application/gpx+xml,text/xml" multiple hidden>
       </div>
@@ -214,7 +213,6 @@
   }).addTo(map);
 
   var runners = [], routes = [], primaryId = null, isAdmin = false;
-  var gpxOn = true, routeMeta = []; // gpxOn: diatur admin; bila mati, rute tidak digambar & tidak dipakai mengurutkan pelari
   var timer = null, paused = false, autoFit = true, serverInterval = 30;
   var eventInfo = null, eventList = [], viewing = null;
   var auth = { token: '', exp: 0 };
@@ -652,11 +650,9 @@
   function renderRoutes() {
     var box = $('gpx-list');
     box.textContent = '';
-    var list = gpxOn ? routes : routeMeta;
-    if (!gpxOn) box.appendChild(el('div', 'alert', 'GPX nonaktif: rute tidak tampil di peta dan tidak dipakai mengurutkan pelari.'));
-    if (!list.length) { box.appendChild(el('div', 'empty', 'Belum ada rute. Unggah file GPX di atas.')); return; }
-    var pr = gpxOn ? primaryRoute() : null;
-    list.forEach(function (rt) {
+    if (!routes.length) { box.appendChild(el('div', 'empty', isAdmin ? 'Belum ada rute. Unggah file GPX di atas.' : 'Belum ada rute GPX.')); return; }
+    var pr = primaryRoute();
+    routes.forEach(function (rt) {
       var row = el('div', 'route');
       var dot = el('div', 'dot'); dot.style.background = rt.color;
       var info = el('div');
@@ -735,13 +731,10 @@
       $('interval').value = String(serverInterval);
       eventInfo = d.event || null; eventList = d.events || [];
       renderPending(d.pending || []);
-      gpxOn = d.useGpx !== false; routeMeta = d.routes || [];
-      $('gpx-use').checked = gpxOn;
-      var rtMeta = gpxOn ? routeMeta : [], prim = gpxOn ? (d.primary || null) : null;
       if (!viewing) {
         syncRunners(d.runners || []);
-        syncRoutes(rtMeta, prim);
-      } else syncRoutes(rtMeta, prim);
+        syncRoutes(d.routes || [], d.primary || null);
+      } else syncRoutes(d.routes || [], d.primary || null);
       updateAuthUI(); renderEvent(); render(); renderRoutes();
       if (routes.length && !gpxOpened) { gpxOpened = true; $('gpx').open = true; }
       if (!viewing) await pollLive();
@@ -804,7 +797,6 @@
     $('gpx-admin').hidden = !isAdmin;
     $('interval-wrap').hidden = !isAdmin;
     $('pause').hidden = !isAdmin;
-    $('gpx').hidden = !isAdmin;
     if (!isAdmin && paused) { paused = false; $('pause').textContent = 'Jeda'; }
   }
 
@@ -1122,7 +1114,6 @@
     this.title = only ? 'Tampilkan daftar pelari' : 'Tampilkan hanya peta';
     setTimeout(function () { map.invalidateSize(); }, 50);
   });
-  $('gpx-use').addEventListener('change', function () { adminOp({ op: 'setSettings', useGpx: this.checked }); });
   $('interval').addEventListener('change', function () { adminOp({ op: 'setSettings', interval: +$('interval').value }); });
   $('fit').addEventListener('click', fitAll);
   $('pause').addEventListener('click', function () {

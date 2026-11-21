@@ -195,16 +195,11 @@ function validRunnerUrl(u) {
   u = String(u || '').trim();
   if (u.length > 600 || !hostAllowed(u) || !detect(u)) return null;
   if (detect(u) === 'garmin' && !/\/session\/[\w.-]+\/token\/[\w.-]+/.test(u)) return null;
-  // COROS: link pendek (s./live./t.coros.com/<kode>, dialihkan COROS ke bentuk panjang) atau bentuk panjangnya
-  // (faq.coros.com/share/safety?id=...&key=...). Halaman coros.com lain ditolak.
-  if (detect(u) === 'coros' && !/^https:\/\/(?:(?:s|live|t)\.coros\.com\/[\w-]{3,}|faq\.coros\.com\/share\/safety\?.*\bkey=)/i.test(u)) return null;
   return u;
 }
 
 // Tebak nama pelari dari email: subjek ("Rizal invited you to ...") lalu nama pengirim (kecuali akun otomatis Garmin/COROS).
 function guessName(subject, fromName, email) {
-  const c = String(subject || '').match(/location sharing from\s+(.{2,50}?)\s*$/i); // COROS: "Real-time location sharing from bayukarna"
-  if (c) return cleanName(c[1], '');
   const w = String(subject || '').match(/^\s*Watch\s+(.{2,50}?)(?:['\u2019]s|['\u2019])\s+LiveTrack/i); // "Watch Rizal's LiveTrack"
   if (w) return cleanName(w[1], '');
   const m = String(subject || '').match(/^\s*(.{2,50}?)\s+(?:has\s+)?(?:invited you|wants you|sent you|shared|is sharing|mengundang|membagikan)/i);
@@ -506,12 +501,9 @@ export class Store {
         return out({ ok: true });
       }
       case 'setSettings': {
-        if (b.interval !== undefined) {
-          const iv = +b.interval;
-          if (![10, 15, 30, 60].includes(iv)) return bad('Interval tidak valid');
-          settings.interval = iv;
-        }
-        if (b.useGpx !== undefined) settings.useGpx = !!b.useGpx;
+        const iv = +b.interval;
+        if (![10, 15, 30, 60].includes(iv)) return bad('Interval tidak valid');
+        settings.interval = iv;
         await s.put('settings', settings);
         return out({ ok: true });
       }
@@ -717,15 +709,9 @@ export default {
         const admin = await isAdmin(request, env);
         const st = await getState(env, admin);
         const runners = admin ? st.runners : st.runners.map((r) => ({ id: r.id, name: r.name, color: r.color }));
-        const useGpx = !(st.settings && st.settings.useGpx === false);
-        const showRoutes = admin || useGpx; // tamu tidak menerima rute bila admin mematikan GPX
-        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, useGpx, routes: showRoutes ? st.routes : [], primary: showRoutes ? st.primary : null, interval: (st.settings && st.settings.interval) || 30, event: pubEvent(st.event), events: st.events || [] });
+        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, routes: st.routes, primary: st.primary, interval: (st.settings && st.settings.interval) || 30, event: pubEvent(st.event), events: st.events || [] });
       }
       if (u.pathname === '/api/route') {
-        if (!(await isAdmin(request, env))) {
-          const st = await getState(env, false);
-          if (st.settings && st.settings.useGpx === false) return fail('Rute tidak tersedia', 404);
-        }
         const d = await storeCall(env, { op: 'route', id: u.searchParams.get('id') || '' });
         return d ? jsonRes(d) : fail('Rute tidak ditemukan', 404);
       }
