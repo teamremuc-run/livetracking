@@ -126,14 +126,18 @@
     </form>
     <div id="eventbox">
       <div class="evline" id="evline"></div>
-      <form id="event-start" hidden>
+      <details id="ev-new" hidden><summary>＋ Buat event baru (bisa beberapa event berjalan bersamaan)</summary>
+      <form id="event-start">
         <input id="ev-name" placeholder="Nama event, mis. Jakarta 30 Jam" maxlength="60" autocomplete="off">
         <label class="evt">Mulai (kosongkan = sekarang)<input id="ev-start-at" type="datetime-local"></label>
         <label class="evt">Selesai otomatis (opsional)<input id="ev-end-at" type="datetime-local"></label>
         <label class="evt" title="Rute GPX milik event ini. Opsional; bisa juga diunggah nanti selama event berjalan atau terjadwal.">Rute GPX (opsional)<input id="ev-gpx" type="file" accept=".gpx,.xml,application/gpx+xml,text/xml" multiple></label>
         <button class="primary" id="ev-go" type="submit">Mulai event</button>
-      </form>
+      </form></details>
       <div class="row" style="margin:0">
+        <label id="ev-sel-wrap" hidden>Event live
+          <select id="ev-sel" title="Pilih event yang ditampilkan"></select>
+        </label>
         <button id="ev-end" type="button" hidden>Akhiri event</button>
         <label id="ev-pick-wrap" hidden>Event lalu
           <select id="ev-pick"></select>
@@ -189,7 +193,12 @@
     <details id="pend" hidden>
       <summary>Antrean dari email (<span id="pend-n">0</span>)</summary>
       <div class="stats" id="pend-hint" style="margin-bottom:6px"></div>
+      <div id="auto-wrap" class="stats" hidden style="margin-bottom:6px"><label>Terima otomatis ke <select id="auto-sel" title="Terima otomatis hanya ke SATU event"></select></label></div>
       <div id="pend-list"></div>
+      <details id="qlog-box" style="margin-top:8px">
+        <summary>Log antrean (request masuk, terima, tolak)</summary>
+        <div id="qlog-list" class="stats" style="max-height:220px;overflow:auto;font-family:monospace;font-size:11px"></div>
+      </details>
     </details>
     <details id="io" hidden>
       <summary>Impor / ekspor JSON (admin)</summary>
@@ -226,6 +235,24 @@
   var gpxOn = true, routeMeta = []; // gpxOn: diatur admin; bila mati, rute tidak digambar & tidak dipakai mengurutkan pelari
   var timer = null, paused = false, autoFit = true, serverInterval = 30;
   var eventInfo = null, eventList = [], viewing = null;
+  var activeList = [], evRoutesMap = {}, autoEventId = '', selEventId = ''; // banyak event aktif: eventInfo = event yang sedang ditampilkan
+  var SELKEY = 'ltm.sel.v1';
+  try { selEventId = localStorage.getItem(SELKEY) || ''; } catch (e) { /* abaikan */ }
+  function saveSel() { try { localStorage.setItem(SELKEY, selEventId); } catch (e) { /* abaikan */ } }
+  function pickSel() {
+    var f = activeList.filter(function (e) { return e.id === selEventId; })[0];
+    if (!f) { f = activeList.filter(function (e) { return e.status === 'running'; })[0] || activeList[0] || null; selEventId = f ? f.id : ''; }
+    eventInfo = f || null;
+  }
+  // Sama dengan autoTarget di server: pilihan admin (bila berjalan), selain itu event berjalan tertua; 'off' = mati.
+  function autoTargetEv() {
+    if (autoEventId === 'off') return null;
+    var run = activeList.filter(function (e) { return e.status === 'running'; });
+    var sel = run.filter(function (e) { return e.id === autoEventId; })[0];
+    if (sel) return sel;
+    run.sort(function (a, b) { return (a.startedAt || 0) - (b.startedAt || 0); });
+    return run[0] || null;
+  }
   var auth = { token: '', exp: 0 };
   var trailPref = {};
   try { var a0 = JSON.parse(localStorage.getItem(AUTHKEY) || 'null'); if (a0 && a0.token && a0.exp > Date.now()) auth = a0; } catch (e) { /* abaikan */ }
@@ -754,14 +781,17 @@
       if (auth.token && !isAdmin) { auth = { token: '', exp: 0 }; saveAuth(); }
       if (d.interval && d.interval !== serverInterval) { serverInterval = d.interval; schedule(); }
       $('interval').value = String(serverInterval);
-      eventInfo = d.event || null; eventList = d.events || [];
+      activeList = d.active || []; eventList = d.events || []; evRoutesMap = d.evRoutes || {}; autoEventId = d.autoEventId || '';
+      pickSel();
       renderPending(d.pending || []);
+      renderQlog(d.qlog || []);
       gpxOn = d.useGpx !== false;
       $('gpx-use').checked = gpxOn;
       if (!viewing) {
-        routeMeta = d.routes || [];
-        syncRunners(d.runners || []);
-        syncRoutes(gpxOn ? routeMeta : [], gpxOn ? (d.primary || null) : null);
+        var curId = eventInfo ? eventInfo.id : null, er = (curId && evRoutesMap[curId]) || { routes: [], primary: null };
+        routeMeta = er.routes || [];
+        syncRunners((d.runners || []).filter(function (r) { return (r.eventId || null) === curId; }));
+        syncRoutes(gpxOn ? routeMeta : [], gpxOn ? (er.primary || null) : null);
       }
       updateAuthUI(); renderEvent(); render(); renderRoutes();
       if (routes.length && !gpxOpened) { gpxOpened = true; $('gpx').open = true; }
@@ -771,12 +801,26 @@
       render();
     }
   }
+  var QLOG_ICON = { masuk: '📥', duplikat: '♻️', terima: '✅', auto: '🤖', tolak: '⛔', tunda: '⏸', pangkas: '🧹', event: '🏁' };
+  function renderQlog(items) {
+    var box = $('qlog-list');
+    if (!box) return;
+    var sig = items.length ? items[0].t + ':' + items.length : '';
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.textContent = '';
+    if (!items.length) { box.appendChild(el('div', 'empty', 'Belum ada aktivitas antrean.')); return; }
+    items.forEach(function (l) {
+      box.appendChild(el('div', '', fmtTime(l.t) + ' ' + (QLOG_ICON[l.k] || '•') + ' ' + l.m));
+    });
+  }
   var pendOpened = false;
   function renderPending(items) {
     $('pend-n').textContent = items.length;
     var box = $('pend-list');
-    // jangan bangun ulang saat admin sedang mengetik nama di antrean
-    var sig = JSON.stringify(items.map(function (p) { return [p.id, p.dup || '', p.dupId || '', p.named === false]; }));
+    // jangan bangun ulang saat admin sedang mengetik nama / memilih event di antrean
+    var evSig = activeList.map(function (e) { return e.id + e.name + e.status; }).join('|') + '#' + (eventInfo ? eventInfo.id : '');
+    var sig = evSig + JSON.stringify(items.map(function (p) { return [p.id, JSON.stringify(p.dups || {}), p.why || '', p.named === false]; }));
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
     box.textContent = '';
@@ -786,29 +830,50 @@
       var card = el('div', 'detail');
       card.appendChild(el('div', '', (p.platform === 'coros' ? 'COROS' : 'Garmin') + ' · ' + (p.email || '-') + ' · ' + fmtTime(Date.parse(p.receivedAt))));
       if (p.subject) card.appendChild(el('div', 'stats', p.subject));
-      if (p.dup) card.appendChild(el('div', 'alert', '⚠ Nama mirip pelari "' + p.dup + '": perlu keputusan manual (pelari baru, atau ganti link pelari itu).'));
-      else if (p.named === false) card.appendChild(el('div', 'alert', '⚠ Nama tidak dikenali dari email: isi namanya lalu Terima.'));
+      if (p.why) card.appendChild(el('div', 'stats', 'Menunggu admin: ' + p.why + '.'));
+      var warn = el('div', 'alert'); card.appendChild(warn);
       var nm = document.createElement('input');
       nm.value = p.name; nm.maxLength = 60; nm.style.width = '100%'; nm.style.margin = '6px 0';
       card.appendChild(nm);
+      var evSelEl = null;
+      if (activeList.length) { // pilih event tujuan (permintaan ini hanya masuk ke SATU event)
+        card.appendChild(el('div', 'stats', 'Masukkan ke event:'));
+        evSelEl = document.createElement('select');
+        evSelEl.style.margin = '0 0 6px'; evSelEl.style.maxWidth = '100%';
+        activeList.forEach(function (e) { var o = el('option', null, (e.status === 'running' ? '● ' : '⏱ ') + e.name); o.value = e.id; evSelEl.appendChild(o); });
+        evSelEl.value = eventInfo ? eventInfo.id : activeList[0].id;
+        card.appendChild(evSelEl);
+      }
       var row = el('div', 'row'); row.style.margin = '0';
       var ok = el('button', 'primary', 'Terima'), no = el('button', '', 'Tolak');
       ok.type = no.type = 'button';
-      ok.addEventListener('click', function () { adminOp({ op: 'approvePending', id: p.id, name: nm.value, color: randomColor() }); });
+      ok.addEventListener('click', function () { adminOp({ op: 'approvePending', id: p.id, name: nm.value, color: randomColor(), eventId: evSelEl ? evSelEl.value : undefined }); });
       no.addEventListener('click', function () { if (confirm('Tolak link dari "' + p.name + '"?')) adminOp({ op: 'rejectPending', id: p.id }); });
       row.appendChild(ok);
-      if (p.dupId) {
-        var rep = el('button', '', 'Ganti link ' + p.dup); rep.type = 'button';
-        rep.addEventListener('click', function () { if (confirm('Ganti link "' + p.dup + '" dengan link baru ini? Jejak lama tetap tersimpan.')) adminOp({ op: 'approvePending', id: p.id, replaceId: p.dupId }); });
-        row.appendChild(rep);
-      }
+      var repSlot = el('span'); row.appendChild(repSlot);
       row.appendChild(no); card.appendChild(row);
+      function refresh() { // nama mirip dihitung per event: pelari bernama sama di event lain tidak dianggap duplikat
+        var d = (p.dups || {})[evSelEl ? evSelEl.value : ''];
+        warn.textContent = ''; repSlot.textContent = '';
+        warn.hidden = true;
+        if (d) {
+          warn.hidden = false; warn.textContent = '⚠ Nama mirip pelari "' + d.name + '" di event ini: perlu keputusan manual (pelari baru, atau ganti link pelari itu).';
+          var rep = el('button', '', 'Ganti link ' + d.name); rep.type = 'button';
+          rep.addEventListener('click', function () { if (confirm('Ganti link "' + d.name + '" dengan link baru ini? Jejak lama tetap tersimpan.')) adminOp({ op: 'approvePending', id: p.id, replaceId: d.id }); });
+          repSlot.appendChild(rep);
+        } else if (p.named === false) { warn.hidden = false; warn.textContent = '⚠ Nama tidak dikenali dari email: isi namanya lalu Terima.'; }
+      }
+      if (evSelEl) evSelEl.addEventListener('change', refresh);
+      refresh();
       box.appendChild(card);
     });
   }
+  var EVOPS = { addRunner: 1, importRunners: 1, addRoute: 1, removeRoute: 1, setPrimary: 1, endEvent: 1 }; // operasi yang menyasar event yang sedang ditampilkan
   async function adminOp(body) {
     try {
+      if (EVOPS[body.op] && body.eventId === undefined && eventInfo) body.eventId = eventInfo.id;
       var res = await api('/api/admin', body);
+      if (body.op === 'startEvent' && res && res.id) { selEventId = res.id; saveSel(); autoFitDone = false; } // tampilkan event yang baru dibuat
       await loadConfig();
       return res;
     } catch (e) { toast(e.message); return null; }
@@ -860,13 +925,15 @@
     if (viewing) return;
     try {
       var d = await api('/api/live');
-      var evId = d.event ? d.event.id : null;
+      var prevSel = selEventId;
+      activeList = d.events || activeList; pickSel();
+      if (selEventId !== prevSel) { liveEventId = '__none__'; autoFitDone = false; await loadConfig(); return; } // event yang ditampilkan berakhir/berganti
+      var evId = eventInfo ? eventInfo.id : null;
       if (evId !== liveEventId || runners.some(function (r) { return r.needTracks; })) { await loadTracks(evId); runners.forEach(function (r) { r.needTracks = false; }); }
-      eventInfo = d.event;
       var rs = d.runners || {};
       runners.forEach(function (r) {
         var x = rs[r.id];
-        if (!x) { r.status = 'waiting'; r.message = d.event ? 'Menunggu data pertama' : 'Belum ada event berjalan'; r.last = null; return; }
+        if (!x) { r.status = 'waiting'; r.message = eventInfo ? 'Menunggu data pertama' : 'Belum ada event berjalan'; r.last = null; return; }
         r.status = x.status; r.message = x.message || ''; r.src = x.src; r.note = x.note || '';
         r.fetchedAt = x.fetchedAt; r.count = x.count; r.km = x.km || 0; r.last = x.last;
         if (x.last) pushPoint(r, x.last);
@@ -893,7 +960,7 @@
     var h = Math.floor(ms / 3600), m = Math.floor((ms % 3600) / 60), s = ms % 60;
     return h + ':' + (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
   }
-  var clockReload = false;
+  var clockReload = false, lastActiveCount = -1;
   function tickClock() {
     var c = document.getElementById('ev-clock');
     if (!c || !eventInfo || viewing) return;
@@ -929,12 +996,36 @@
       line.appendChild(el('b', null, eventInfo.name));
       line.appendChild(document.createTextNode(' · selesai ' + fmtDT(eventInfo.endedAt) + ' · jejak tersimpan'));
     }
-    $('event-start').hidden = !(isAdmin && !viewing && !running && !scheduled);
+    $('ev-new').hidden = !(isAdmin && !viewing);
+    if (activeList.length === 0 && lastActiveCount !== 0) $('ev-new').open = true; // belum ada event aktif: form dibuka
+    lastActiveCount = activeList.length;
+    var sw = $('ev-sel-wrap'); sw.hidden = activeList.length < 2 || !!viewing;
+    var swSig = activeList.map(function (e) { return e.id + e.name + e.status; }).join('|') + '#' + selEventId;
+    if (!sw.hidden && sw.dataset.sig !== swSig) {
+      sw.dataset.sig = swSig; var se = $('ev-sel'); se.textContent = '';
+      activeList.forEach(function (e) { var o = el('option', null, (e.status === 'running' ? '● ' : '⏱ ') + e.name); o.value = e.id; se.appendChild(o); });
+      se.value = selEventId;
+    }
     $('ev-end').hidden = !(isAdmin && !viewing && (running || scheduled));
-    $('ev-end').textContent = scheduled ? 'Batalkan jadwal' : 'Akhiri event';
-    var autoOk = running && gpxOn && routeMeta.length > 0;
-    $('pend-hint').textContent = autoOk ? 'Event berjalan dengan rute GPX: permintaan baru diterima otomatis lalu lokasinya dicek; di luar rute (>1,5 km) langsung dihapus tanpa riwayat. Nama mirip pelari lain atau tidak dikenali tetap menunggu keputusan Anda.'
-      : 'Terima otomatis hanya untuk event yang sedang berjalan dan punya rute GPX. Selain itu, setujui atau tolak manual.';
+    var multi = activeList.length > 1 && eventInfo; // beberapa event aktif: sebut nama event yang disasar tombol
+    $('ev-end').textContent = (scheduled ? 'Batalkan jadwal' : 'Akhiri event') + (multi ? ' "' + eventInfo.name + '"' : '');
+    var addBtn = document.querySelector('#add button[type=submit]');
+    if (addBtn) addBtn.textContent = multi ? 'Tambah pelari ke "' + eventInfo.name + '"' : 'Tambah pelari';
+    var tgt = autoTargetEv();
+    var tgtGpx = tgt && gpxOn && evRoutesMap[tgt.id] && (evRoutesMap[tgt.id].routes || []).length > 0;
+    $('pend-hint').textContent = tgt
+      ? 'Terima otomatis hanya ke SATU event: "' + tgt.name + '" (event lain tidak ikut menerima). ' + (tgtGpx ? 'Event itu punya rute GPX: lokasi pelari baru dicek, di luar rute (>1,5 km) dihapus tanpa riwayat. ' : '') + 'Nama mirip pelari di event itu atau tidak dikenali tetap menunggu keputusan Anda. Terima manual: pilih event tujuannya di tiap kartu.'
+      : (autoEventId === 'off' ? 'Terima otomatis dimatikan: semua permintaan menunggu keputusan manual.' : 'Tidak ada event berjalan: permintaan menunggu keputusan manual.');
+    var aw = $('auto-wrap'); aw.hidden = !(isAdmin && activeList.length);
+    var aSig = activeList.map(function (e) { return e.id + e.name + e.status; }).join('|') + '#' + autoEventId;
+    if (!aw.hidden && aw.dataset.sig !== aSig) {
+      aw.dataset.sig = aSig; var as = $('auto-sel'); as.textContent = '';
+      var oa = el('option', null, 'Otomatis (event berjalan tertua)'); oa.value = ''; as.appendChild(oa);
+      activeList.filter(function (e) { return e.status === 'running'; }).forEach(function (e) { var o = el('option', null, e.name); o.value = e.id; as.appendChild(o); });
+      var oo = el('option', null, 'Nonaktif (semua manual)'); oo.value = 'off'; as.appendChild(oo);
+      as.value = autoEventId;
+      if (as.value !== autoEventId) as.value = '';
+    }
     tickClock();
     renderRoutes();
     $('ev-back').hidden = !viewing;
@@ -1010,6 +1101,11 @@
   }
   $('ex-go').addEventListener('click', function () { download($('ex-runner').value, $('ex-fmt').value); });
   $('ex-all').addEventListener('click', function () { download('all', 'json'); });
+  $('ev-sel').addEventListener('change', async function () {
+    selEventId = this.value; saveSel(); autoFitDone = false; liveEventId = '__none__';
+    await loadConfig();
+  });
+  $('auto-sel').addEventListener('change', function () { adminOp({ op: 'setSettings', autoEventId: this.value }); });
   $('ev-pick').addEventListener('change', function () { if (this.value) enterArchive(this.value); });
   $('ev-back').addEventListener('click', leaveArchive);
   $('ev-del').addEventListener('click', async function () {
