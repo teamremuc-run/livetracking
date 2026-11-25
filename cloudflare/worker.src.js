@@ -295,6 +295,7 @@ function guessName(subject, fromName, email) {
 // ---------------- Pengumpul data di server ----------------
 const FLUSH_AT = 40;          // titik baru ditampung di baris 'live' sampai sebanyak ini, baru ditulis ke penyimpanan (hemat penulisan)
 const CHUNK_MAX = 500;        // titik per baris penyimpanan jejak
+const COROS_FAST = 5;          // detik: interval khusus pelari COROS bila admin mengaktifkan
 const PER_TICK = 40;          // maks pelari per putaran (batas 50 subrequest)
 const POOL = 6;               // unduhan paralel (batas 6 koneksi keluar)
 const MAX_SEND = 700;         // titik per pelari yang dikirim ke penonton (garis diringkas)
@@ -597,7 +598,12 @@ export class Store {
   async rearm() {
     const s = this.s;
     const evs = await loadEvs(s);
-    const interval = (((await s.get('settings')) || {}).interval) || 30;
+    const cfg = (await s.get('settings')) || {};
+    let interval = cfg.interval || 30;
+    if (cfg.corosFast && interval > COROS_FAST) { // ada pelari COROS di event berjalan: putaran lebih rapat (Garmin disaring di collectAll)
+      const runIds = new Set(evs.filter((e) => e.status === 'running').map((e) => e.id));
+      if ((await loadRunners(s, evs)).some((r) => runIds.has(r.eventId) && detect(r.url) === 'coros')) interval = COROS_FAST;
+    }
     const now = Date.now();
     let next = Infinity;
     for (const e of evs) {
@@ -671,13 +677,17 @@ export class Store {
     const s = this.s;
     const runners = await loadRunners(s, await loadEvs(s));
     const now = Date.now();
+    const cfg = (await s.get('settings')) || {};
+    const gateMs = cfg.corosFast ? Math.max(0, (cfg.interval || 30) * 1000 - 1500) : 0;
     const lives = {}, cand = [];
     for (const ev of running) {
       const live = (await s.get('live:' + ev.id)) || { runners: {} };
       lives[ev.id] = live;
       for (const r of runners.filter((q) => q.eventId === ev.id)) {
         const x = live.runners[r.id] || (live.runners[r.id] = newRs());
-        if (x.status !== 'ended' && !(x.nextAt > now)) cand.push([ev, r, x]);
+        if (x.status === 'ended' || x.nextAt > now) continue;
+        if (gateMs && detect(r.url) !== 'coros' && now - x.fetchedAt < gateMs) continue; // mode COROS cepat: Garmin tetap di interval umum
+        cand.push([ev, r, x]);
       }
     }
     cand.sort((a, b) => a[2].fetchedAt - b[2].fetchedAt);
@@ -944,6 +954,10 @@ export class Store {
           settings.interval = iv;
         }
         if (b.useGpx !== undefined) settings.useGpx = !!b.useGpx;
+        if (b.corosFast !== undefined) { // COROS tiap 5 dtk (hanya pelari COROS; Garmin tetap mengikuti interval umum)
+          settings.corosFast = !!b.corosFast;
+          await this.qlog('auto', 'Polling COROS 5 detik ' + (settings.corosFast ? 'DIAKTIFKAN' : 'DIMATIKAN') + ' oleh admin');
+        }
         if (b.emailScript !== undefined) { // saklar script Google (Apps Script email); mati = script berhenti sendiri tanpa menyentuh Gmail
           settings.emailScript = !!b.emailScript;
           await this.qlog('auto', 'Script Google email ' + (settings.emailScript ? 'DIAKTIFKAN' : 'DIMATIKAN') + ' oleh admin');
@@ -1237,7 +1251,7 @@ export default {
         const runners = admin ? st.runners : st.runners.filter((r) => !r.chk).map((r) => ({ id: r.id, name: r.name, color: r.color, eventId: r.eventId }));
         const useGpx = !(st.settings && st.settings.useGpx === false);
         const showRoutes = admin || useGpx; // tamu tidak menerima rute bila admin mematikan GPX
-        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? !!(st.settings && st.settings.emailScript === true) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, interval: (st.settings && st.settings.interval) || 30, active: st.active || [], events: st.events || [] });
+        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? !!(st.settings && st.settings.emailScript === true) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, interval: (st.settings && st.settings.interval) || 30, corosFast: !!(st.settings && st.settings.corosFast), active: st.active || [], events: st.events || [] });
       }
       if (u.pathname === '/api/route') {
         if (!(await isAdmin(request, env))) {

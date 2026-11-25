@@ -169,6 +169,7 @@
       </div>
     </div>
     <div class="row">
+      <label id="cfast-wrap" hidden title="Pelari COROS diambil tiap 5 detik (Garmin tetap mengikuti interval umum). Penonton yang melihat pelari COROS ikut memuat data tiap 5 detik, jadi pemakaian permintaan harian lebih besar."><input type="checkbox" id="coros-fast"> COROS tiap 5 dtk</label>
       <label id="interval-wrap" hidden>Refresh (semua pengguna)
         <select id="interval">
           <option value="10">10 dtk</option>
@@ -237,7 +238,8 @@
 
   var runners = [], routes = [], primaryId = null, isAdmin = false;
   var gpxOn = true, routeMeta = []; // gpxOn: diatur admin; bila mati, rute tidak digambar & tidak dipakai mengurutkan pelari
-  var timer = null, paused = false, autoFit = true, serverInterval = 30;
+  var timer = null, paused = false, autoFit = true, serverInterval = 30, corosFast = false, curEff = 0;
+  function effInterval() { return (corosFast && runners.some(function (r) { return r.src === 'coros'; })) ? 5 : serverInterval; }
   var eventInfo = null, eventList = [], viewing = null;
   var activeList = [], evRoutesMap = {}, autoEventId = '', selEventId = ''; // banyak event aktif: eventInfo = event yang sedang ditampilkan
   var SELKEY = 'ltm.sel.v1';
@@ -783,7 +785,8 @@
       cfgError = '';
       isAdmin = !!d.admin;
       if (auth.token && !isAdmin) { auth = { token: '', exp: 0 }; saveAuth(); }
-      if (d.interval && d.interval !== serverInterval) { serverInterval = d.interval; schedule(); }
+      corosFast = !!d.corosFast; $('coros-fast').checked = corosFast;
+      if (d.interval && d.interval !== serverInterval) { serverInterval = d.interval; schedule(); } else if (effInterval() !== curEff) schedule();
       $('interval').value = String(serverInterval);
       activeList = d.active || []; eventList = d.events || []; evRoutesMap = d.evRoutes || {}; autoEventId = d.autoEventId || '';
       pickSel();
@@ -923,7 +926,7 @@
     $('io').hidden = !isAdmin;
     $('pend').hidden = !isAdmin;
     $('gpx-admin').hidden = !routesEditable();
-    $('interval-wrap').hidden = !isAdmin;
+    $('interval-wrap').hidden = !isAdmin; $('cfast-wrap').hidden = !isAdmin;
     $('pause').hidden = !isAdmin;
     $('gpx').hidden = !isAdmin;
     if (!isAdmin && paused) { paused = false; $('pause').textContent = 'Jeda'; }
@@ -966,6 +969,7 @@
         if (x.last) pushPoint(r, x.last);
         draw(r);
       });
+      if (effInterval() !== curEff) schedule();
       var had = autoFitDone;
       render(); renderEvent();
       if (autoFit && !had && runners.some(function (r) { return r.points.length; })) { autoFitDone = true; fitAll(); }
@@ -977,7 +981,8 @@
 
   function schedule() {
     clearInterval(timer);
-    timer = setInterval(function () { if (!paused && !document.hidden && !viewing) pollLive(); }, serverInterval * 1000);
+    curEff = effInterval();
+    timer = setInterval(function () { if (!paused && !document.hidden && !viewing) pollLive(); }, curEff * 1000);
   }
 
   // ---- Event & arsip ----
@@ -1329,6 +1334,7 @@
     setTimeout(function () { map.invalidateSize(); }, 50);
   });
   $('mail-btn').addEventListener('click', function () { adminOp({ op: 'setSettings', emailScript: !mailOn }); });
+  $('coros-fast').addEventListener('change', function () { adminOp({ op: 'setSettings', corosFast: this.checked }); });
   $('gpx-use').addEventListener('change', function () { adminOp({ op: 'setSettings', useGpx: this.checked }); });
   $('interval').addEventListener('change', function () { adminOp({ op: 'setSettings', interval: +$('interval').value }); });
   $('fit').addEventListener('click', fitAll);
