@@ -142,7 +142,7 @@ async function corosShare(url, ctx) {
     if (!(res.status >= 300 && res.status < 400 && loc)) break;
     u = new URL(loc, u);
   }
-  const id = u.searchParams.get('id'), key = u.searchParams.get('key');
+  const id = (u.searchParams.get('id') || '').replace(/ /g, '+'), key = u.searchParams.get('key'); // id base64: '+' tidak boleh berubah jadi spasi
   if (!id || !key) throw new Error('Link COROS tidak menuju halaman pelacakan (id/key tidak ditemukan)');
   return { id, key, region: u.searchParams.get('regionId') || '' };
 }
@@ -484,7 +484,7 @@ export class Store {
         const got = LTParse.extractFromText(text);
         if (!got.length && buf.length > 0 && !/^\s*$/.test(text)) unknown = text.slice(0, 120).replace(/[^\x20-\x7e]/g, '?');
         pts = pts.concat(got);
-        seen.add(fileKey(f.url));
+        if (got.length || !buf.length) seen.add(fileKey(f.url)); // format belum dikenali: jangan ditandai sudah dibaca, dicoba lagi nanti
       }
       x.cSeen = [...seen].slice(-200);
       if (unknown) x.note = 'Format file lokasi COROS belum dikenali: ' + unknown;
