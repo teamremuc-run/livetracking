@@ -1032,17 +1032,32 @@ export class Store {
           await this.qlog('terima', 'DITERIMA admin (ganti link) di event "' + (te ? te.name : '-') + '": "' + t.name + '"');
           return out({ ok: true, replaced: t.name });
         }
-        const pe = pickEv(b.eventId, true); // event tujuan: dipilih admin; otomatis hanya bila tepat satu event aktif
+        // Event tujuan: dipilih admin, ATAU dibuat saat itu juga (newEventName: event langsung berjalan). Pelari tidak boleh tanpa event.
+        let pe, created = false;
+        const nn = cleanName(b.newEventName, '');
+        if (nn) {
+          if (evs.length >= MAX_ACTIVE_EVENTS) return bad('Maksimal ' + MAX_ACTIVE_EVENTS + ' event aktif bersamaan');
+          if (evs.some((e) => e.name.toLowerCase() === nn.toLowerCase())) return bad('Sudah ada event aktif bernama "' + nn + '": pilih event itu');
+          const nev = { id: newId(), name: nn, status: 'running', startedAt: Date.now(), endAt: null };
+          evs.push(nev);
+          await s.put('evs', evs);
+          await s.put('live:' + nev.id, { runners: {} });
+          for (const r of runners) if (!r.eventId) r.eventId = nev.id; // pelari lama tanpa event ikut event baru
+          await this.qlog('event', 'Event "' + nn + '" dibuat dari antrean dan langsung dimulai');
+          pe = { ev: nev }; created = true;
+        } else pe = pickEv(b.eventId, true); // otomatis hanya bila tepat satu event aktif
         if (pe.err) return bad(pe.err);
-        const eid = pe.ev ? pe.ev.id : null;
+        if (!pe.ev) return bad('Belum ada event berjalan: pilih event atau isi nama event baru');
+        const eid = pe.ev.id;
         if (inEv(eid) >= 100) return bad('Maksimal 100 pelari per event');
         runners.push({ id: newId(), name: cleanName(b.name, p.name), url: p.url, color: OKCOLOR.test(b.color) ? b.color : '#e6194b', eventId: eid });
         pending.splice(i, 1);
         await this.markHandled(p);
         await s.put('runners', runners);
         await s.put('pending', pending);
-        await this.qlog('terima', 'DITERIMA admin ke event "' + (pe.ev ? pe.ev.name : '(belum ada event)') + '": "' + cleanName(b.name, p.name) + '" (' + (p.platform || '?') + ')');
-        return out({ ok: true });
+        await this.qlog('terima', 'DITERIMA admin ke event "' + pe.ev.name + '"' + (created ? ' (baru)' : '') + ': "' + cleanName(b.name, p.name) + '" (' + (p.platform || '?') + ')');
+        if (created) await s.setAlarm(Date.now() + 500); // mulai polling event baru
+        return out({ ok: true, eventId: eid });
       }
       case 'rejectPending': {
         const p = pending.find((x) => x.id === b.id);

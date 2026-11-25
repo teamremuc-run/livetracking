@@ -835,25 +835,35 @@
       var nm = document.createElement('input');
       nm.value = p.name; nm.maxLength = 60; nm.style.width = '100%'; nm.style.margin = '6px 0';
       card.appendChild(nm);
-      var evSelEl = null;
-      if (activeList.length) { // pilih event tujuan (permintaan ini hanya masuk ke SATU event)
-        card.appendChild(el('div', 'stats', 'Masukkan ke event:'));
-        evSelEl = document.createElement('select');
-        evSelEl.style.margin = '0 0 6px'; evSelEl.style.maxWidth = '100%';
-        activeList.forEach(function (e) { var o = el('option', null, (e.status === 'running' ? '● ' : '⏱ ') + e.name); o.value = e.id; evSelEl.appendChild(o); });
-        evSelEl.value = eventInfo ? eventInfo.id : activeList[0].id;
-        card.appendChild(evSelEl);
-      }
+      // Pilih event tujuan (permintaan ini hanya masuk ke SATU event), atau buat event baru saat itu juga.
+      card.appendChild(el('div', 'stats', 'Masukkan ke event:'));
+      var evSelEl = document.createElement('select');
+      evSelEl.style.margin = '0 0 6px'; evSelEl.style.maxWidth = '100%';
+      activeList.forEach(function (e) { var o = el('option', null, (e.status === 'running' ? '● ' : '⏱ ') + e.name); o.value = e.id; evSelEl.appendChild(o); });
+      var onew = el('option', null, '＋ Event baru…'); onew.value = '__new__'; evSelEl.appendChild(onew);
+      evSelEl.value = eventInfo ? eventInfo.id : '__new__';
+      card.appendChild(evSelEl);
+      var newEv = document.createElement('input');
+      newEv.placeholder = 'Nama event baru (langsung dimulai)'; newEv.maxLength = 60; newEv.style.width = '100%'; newEv.style.margin = '0 0 6px';
+      card.appendChild(newEv);
       var row = el('div', 'row'); row.style.margin = '0';
       var ok = el('button', 'primary', 'Terima'), no = el('button', '', 'Tolak');
       ok.type = no.type = 'button';
-      ok.addEventListener('click', function () { adminOp({ op: 'approvePending', id: p.id, name: nm.value, color: randomColor(), eventId: evSelEl ? evSelEl.value : undefined }); });
+      ok.addEventListener('click', function () {
+        var body = { op: 'approvePending', id: p.id, name: nm.value, color: randomColor() };
+        if (evSelEl.value === '__new__') {
+          if (!newEv.value.trim()) { toast('Isi nama event baru dulu'); newEv.focus(); return; }
+          body.newEventName = newEv.value.trim();
+        } else body.eventId = evSelEl.value;
+        adminOp(body);
+      });
       no.addEventListener('click', function () { if (confirm('Tolak link dari "' + p.name + '"?')) adminOp({ op: 'rejectPending', id: p.id }); });
       row.appendChild(ok);
       var repSlot = el('span'); row.appendChild(repSlot);
       row.appendChild(no); card.appendChild(row);
       function refresh() { // nama mirip dihitung per event: pelari bernama sama di event lain tidak dianggap duplikat
-        var d = (p.dups || {})[evSelEl ? evSelEl.value : ''];
+        newEv.hidden = evSelEl.value !== '__new__';
+        var d = (p.dups || {})[evSelEl.value];
         warn.textContent = ''; repSlot.textContent = '';
         warn.hidden = true;
         if (d) {
@@ -863,7 +873,7 @@
           repSlot.appendChild(rep);
         } else if (p.named === false) { warn.hidden = false; warn.textContent = '⚠ Nama tidak dikenali dari email: isi namanya lalu Terima.'; }
       }
-      if (evSelEl) evSelEl.addEventListener('change', refresh);
+      evSelEl.addEventListener('change', refresh);
       refresh();
       box.appendChild(card);
     });
@@ -873,7 +883,7 @@
     try {
       if (EVOPS[body.op] && body.eventId === undefined && eventInfo) body.eventId = eventInfo.id;
       var res = await api('/api/admin', body);
-      if (body.op === 'startEvent' && res && res.id) { selEventId = res.id; saveSel(); autoFitDone = false; } // tampilkan event yang baru dibuat
+      if (res && ((body.op === 'startEvent' && res.id) || (body.op === 'approvePending' && body.newEventName && res.eventId))) { selEventId = res.id || res.eventId; saveSel(); autoFitDone = false; } // tampilkan event yang baru dibuat
       await loadConfig();
       return res;
     } catch (e) { toast(e.message); return null; }
