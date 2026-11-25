@@ -322,7 +322,7 @@ async function corosFileBytes(url, ctx) {
   const u = new URL(url);
   if (u.protocol !== 'https:' || !COROS_FILE_HOST.test(u.hostname)) throw new Error('Host file lokasi COROS tidak dikenal');
   if (++ctx.n > MAX_SUBREQ) throw new Error('Terlalu banyak subrequest');
-  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
+  const res = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), { headers: { 'User-Agent': UA }, cache: 'no-store', signal: AbortSignal.timeout(15000) }); // ?t= seperti web COROS: file terbuka terus bertambah
   if (!res.ok) { if (res.body) res.body.cancel(); throw new Error('File lokasi COROS HTTP ' + res.status); }
   if (+res.headers.get('content-length') > 5e6) { if (res.body) res.body.cancel(); throw new Error('File lokasi COROS terlalu besar'); }
   return new Uint8Array(await res.arrayBuffer());
@@ -629,8 +629,13 @@ export class Store {
       x.cMeta = { name: d.name || '', sos: d.sosStatus, upd: d.updateTimestamp, exp: d.expired };
       if (d.expired) { x.status = 'ended'; x.message = 'Sesi COROS berakhir'; await this.flush(eid, run.id, x); return; }
       const seen = new Set(x.cSeen || []);
-      let list = corosFiles(d).filter((f) => !seen.has(fileKey(f.url)));
-      if (!corosFiles(d).length && d.mergeFileUrl && d.mergeFileSize > 120 && !seen.has(fileKey(d.mergeFileUrl))) list = [{ url: d.mergeFileUrl }];
+      // File chunk TERBARU masih "terbuka": COROS terus menambah isinya (web COROS mengunduh ulang tiap ±5 dtk, ukurannya naik).
+      // Jadi file terbaru dibaca ulang tiap putaran; titik lama disaring lewat lastT. File ditandai selesai (seen) hanya bila
+      // diunduh saat sudah ada file yang lebih baru.
+      const all = corosFiles(d);
+      const openKey = all.length ? fileKey(all[all.length - 1].url) : '';
+      let list = all.filter((f) => !seen.has(fileKey(f.url)));
+      if (!all.length && d.mergeFileUrl && d.mergeFileSize > 120 && !seen.has(fileKey(d.mergeFileUrl))) list = [{ url: d.mergeFileUrl }];
       let unknown = '';
       for (const f of list.slice(0, COROS_MAX_FILES)) {
         const buf = await corosFileBytes(f.url, ctx);
@@ -638,7 +643,7 @@ export class Store {
         const got = LTParse.extractFromText(text);
         if (!got.length && buf.length > 0 && !/^\s*$/.test(text)) unknown = text.slice(0, 120).replace(/[^\x20-\x7e]/g, '?');
         pts = pts.concat(got);
-        if (got.length || !buf.length) seen.add(fileKey(f.url)); // format belum dikenali: jangan ditandai sudah dibaca, dicoba lagi nanti
+        if ((got.length || !buf.length) && fileKey(f.url) !== openKey) seen.add(fileKey(f.url)); // selesai hanya jika bukan file terbaru; format belum dikenali: dicoba lagi
       }
       x.cSeen = [...seen].slice(-200);
       if (unknown) x.note = 'Format file lokasi COROS belum dikenali: ' + unknown;
@@ -652,7 +657,7 @@ export class Store {
       x.status = 'error'; x.message = String((e && e.message) || e); return;
     }
     pts.sort((a, b) => a.t - b.t);
-    const fresh = pts.filter((p) => p.t > x.lastT);
+    const fresh = pts.filter((p, i) => p.t > x.lastT && (i === 0 || p.t !== pts[i - 1].t));
     for (const p of fresh) {
       if (x.last) x.cum += hav(x.last[1], x.last[2], p.lat, p.lon);
       x.last = [p.t, +p.lat.toFixed(6), +p.lon.toFixed(6), p.alt, p.hr, p.speed, p.dist];
