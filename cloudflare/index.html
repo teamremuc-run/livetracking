@@ -75,6 +75,16 @@
     color: #fff; font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: center; }
   .locbtn { width: 38px; height: 38px; padding: 0; display: flex; align-items: center; justify-content: center;
     background: var(--bg); color: var(--muted); border: 2px solid rgba(0,0,0,.3); border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+  .ordwrap { opacity: .85; text-align: right; max-width: 230px; }
+  .leaflet-top.leaflet-right .ordwrap { margin-top: 52px; margin-right: 10px; } /* di bawah tombol #toggle (fixed, kanan atas) */
+  .ordbtn { width: auto; padding: 6px 10px; font-size: 13px; font-weight: 600; background: var(--bg); color: var(--fg); border: 2px solid rgba(0,0,0,.3); border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
+  .ordpanel { margin-top: 6px; text-align: left; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 6px rgba(0,0,0,.35);
+    padding: 6px 8px; max-height: 45vh; overflow: auto; font-size: 12.5px; }
+  .ordrow { display: grid; grid-template-columns: 26px 10px 1fr auto; gap: 6px; align-items: center; padding: 3px 0; cursor: pointer; }
+  .ordrow .dot { width: 10px; height: 10px; margin: 0; }
+  .ordrow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ordrow .km { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ordhead { color: var(--muted); font-size: 11.5px; padding-bottom: 3px; border-bottom: 1px solid var(--line); margin-bottom: 3px; }
   .locbtn.busy { color: var(--accent); animation: locpulse 1s infinite; }
   .locbtn.active { color: var(--accent); }
   @keyframes locpulse { 50% { opacity: .35; } }
@@ -169,7 +179,7 @@
       </div>
     </div>
     <div class="row">
-      <label id="cfast-wrap" hidden title="Pelari COROS diambil tiap 5 detik (Garmin tetap mengikuti interval umum). Penonton yang melihat pelari COROS ikut memuat data tiap 5 detik, jadi pemakaian permintaan harian lebih besar."><input type="checkbox" id="coros-fast"> COROS tiap 5 dtk</label>
+      <label id="cfast-wrap" hidden title="Pelari COROS diambil tiap 5 detik (Garmin tetap mengikuti interval umum). Penonton yang melihat pelari COROS ikut memuat data tiap 5 detik (±720 permintaan/jam per penonton; kuota gratis 100.000/hari), jadi aktifkan hanya saat event."><input type="checkbox" id="coros-fast"> COROS tiap 5 dtk</label>
       <label id="interval-wrap" hidden>Refresh (semua pengguna)
         <select id="interval">
           <option value="10">10 dtk</option>
@@ -239,7 +249,14 @@
   var runners = [], routes = [], primaryId = null, isAdmin = false;
   var gpxOn = true, routeMeta = []; // gpxOn: diatur admin; bila mati, rute tidak digambar & tidak dipakai mengurutkan pelari
   var timer = null, paused = false, autoFit = true, serverInterval = 30, corosFast = false, curEff = 0;
-  function effInterval() { return (corosFast && runners.some(function (r) { return r.src === 'coros'; })) ? 5 : serverInterval; }
+  var cfgVer = 0, cfgLoading = false;                       // versi config dari server: config dimuat ulang hanya bila versinya naik
+  var lastAct = Date.now(), idle = false, IDLE_MS = 10 * 60000;   // tanpa interaksi 10 mnt: polling berhenti (hemat kuota)
+  var noIdle = /[?&]tv=1\b/.test(location.search);          // ?tv=1 : layar pantau tanpa sentuhan, jangan berhenti
+  function hasRunning() { return activeList.some(function (e) { return e.status === 'running'; }); }
+  function effInterval() {
+    if (!hasRunning()) return Math.max(serverInterval, 60);  // tidak ada event berjalan: cukup tiap 60 dtk
+    return (corosFast && runners.some(function (r) { return r.src === 'coros'; })) ? 5 : serverInterval;
+  }
   var eventInfo = null, eventList = [], viewing = null;
   var activeList = [], evRoutesMap = {}, autoEventId = '', selEventId = ''; // banyak event aktif: eventInfo = event yang sedang ditampilkan
   var SELKEY = 'ltm.sel.v1';
@@ -563,6 +580,10 @@
     if (r.note) add('Catatan', r.note);
     add('Titik tersimpan di server', String(r.count || 0));
     add('Diperbarui server', fmtTime(r.fetchedAt));
+    if (last && last.t && r.fetchedAt) { // jeda dari SUMBER (Garmin/COROS), bukan dari server kita: selisih saat server mengambil dan waktu titik terakhir
+      var ageS = Math.max(0, Math.round((r.fetchedAt - last.t) / 1000));
+      add('Umur data', (ageS < 90 ? ageS + ' dtk' : ageS < 5400 ? Math.round(ageS / 60) + ' mnt' : (ageS / 3600).toFixed(1) + ' jam') + ' saat server mengambil' + (r.src === 'coros' && ageS > 90 ? ' (jeda umumnya dari COROS: HP/jam → cloud)' : ''));
+    }
     if (last) {
       add('Posisi', last.lat.toFixed(6) + ', ' + last.lon.toFixed(6));
       add('Titik pertama', fmtTime(first && first.t));
@@ -605,7 +626,8 @@
     return b;
   }
 
-  function render() {
+  function render() { renderList(); renderOrder(); }
+  function renderList() {
     var list = $('list');
     list.textContent = '';
     if (cfgError) { list.appendChild(el('div', 'msg', cfgError)); return; }
@@ -780,8 +802,11 @@
     });
   }
   async function loadConfig() {
+    if (cfgLoading) return;
+    cfgLoading = true;
     try {
       var d = await api('/api/config');
+      if (d.cfgVer) cfgVer = Math.max(cfgVer, d.cfgVer);
       cfgError = '';
       isAdmin = !!d.admin;
       if (auth.token && !isAdmin) { auth = { token: '', exp: 0 }; saveAuth(); }
@@ -807,7 +832,7 @@
     } catch (e) {
       cfgError = 'Tidak bisa memuat daftar pelari: ' + e.message;
       render();
-    }
+    } finally { cfgLoading = false; }
   }
   var QLOG_ICON = { masuk: '📥', duplikat: '♻️', terima: '✅', auto: '🤖', tolak: '⛔', tunda: '⏸', pangkas: '🧹', event: '🏁' };
   function renderQlog(items) {
@@ -955,6 +980,7 @@
     if (viewing) return;
     try {
       var d = await api('/api/live');
+      if (d.cfgVer && d.cfgVer > cfgVer) loadConfig(); // ada perubahan di server: baru sekarang config diambil
       var prevSel = selEventId;
       activeList = d.events || activeList; pickSel();
       if (selEventId !== prevSel) { liveEventId = '__none__'; autoFitDone = false; await loadConfig(); return; } // event yang ditampilkan berakhir/berganti
@@ -982,8 +1008,17 @@
   function schedule() {
     clearInterval(timer);
     curEff = effInterval();
-    timer = setInterval(function () { if (!paused && !document.hidden && !viewing) pollLive(); }, curEff * 1000);
+    timer = setInterval(function () {
+      if (!noIdle && !idle && Date.now() - lastAct > IDLE_MS) { idle = true; toast('Pembaruan otomatis dihentikan (tidak ada aktivitas). Sentuh layar untuk melanjutkan.'); }
+      if (!paused && !document.hidden && !viewing && !idle) pollLive();
+    }, curEff * 1000);
   }
+  function touchAct() { // interaksi pengguna: lanjutkan polling bila sempat berhenti
+    lastAct = Date.now();
+    if (idle) { idle = false; pollLive(); loadConfig(); }
+  }
+  ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focus'].forEach(function (ev) { window.addEventListener(ev, touchAct, { passive: true }); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) touchAct(); });
 
   // ---- Event & arsip ----
   function fmtDT(t) { return t ? new Date(t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-'; }
@@ -1395,6 +1430,50 @@
   });
   new LocCtl().addTo(map);
 
+  // ---- Urutan pelari di peta (hanya bila event memakai GPX dan ada pelari di jalur): tombol tampil/sembunyi, panel agak transparan ----
+  var ordShow = (function () { try { var v = localStorage.getItem('ltm.ord.v1'); if (v !== null) return v === '1'; } catch (e) { /* abaikan */ } return window.innerWidth >= 700; })();
+  var ordWrap = null, ordBtn = null, ordPanel = null;
+  var OrdCtl = L.Control.extend({
+    options: { position: 'topright' },
+    onAdd: function () {
+      ordWrap = L.DomUtil.create('div', 'leaflet-control ordwrap');
+      ordBtn = L.DomUtil.create('button', 'ordbtn', ordWrap);
+      ordBtn.type = 'button'; ordBtn.setAttribute('aria-label', 'Urutan pelari');
+      ordPanel = L.DomUtil.create('div', 'ordpanel', ordWrap);
+      L.DomEvent.disableClickPropagation(ordWrap);
+      L.DomEvent.disableScrollPropagation(ordWrap);
+      ordBtn.addEventListener('click', function () {
+        ordShow = !ordShow;
+        try { localStorage.setItem('ltm.ord.v1', ordShow ? '1' : '0'); } catch (e) { /* abaikan */ }
+        renderOrder();
+      });
+      ordWrap.style.display = 'none';
+      return ordWrap;
+    }
+  });
+  new OrdCtl().addTo(map);
+  function renderOrder() {
+    if (!ordWrap) return;
+    var rt = (gpxOn && !viewing) ? primaryRoute() : null;
+    var on = rt ? ranked().filter(function (r) { return r.prog && r.prog.off <= ROUTE_OFF; }) : [];
+    if (!on.length) { ordWrap.style.display = 'none'; return; }   // tanpa GPX / tidak ada pelari di jalur: tombol disembunyikan
+    ordWrap.style.display = '';
+    ordBtn.textContent = ordShow ? '🏁 Sembunyikan urutan' : '🏁 Urutan (' + on.length + ')';
+    ordPanel.style.display = ordShow ? '' : 'none';
+    if (!ordShow) return;
+    ordPanel.textContent = '';
+    ordPanel.appendChild(el('div', 'ordhead', 'Urutan di rute ' + (rt.name || '') + (rt.km > 0 ? ' · ' + rt.km.toFixed(1) + ' km' : '')));
+    on.forEach(function (r, i) {
+      var row = el('div', 'ordrow');
+      row.appendChild(el('span', 'rank', '#' + (i + 1)));
+      var d = el('span', 'dot'); d.style.background = r.color; row.appendChild(d);
+      row.appendChild(el('span', 'nm', (r.name || 'Pelari') + (isStale(r) ? ' ⚠' : '')));
+      row.appendChild(el('span', 'km', (r.prog.along / 1000).toFixed(1) + ' km'));
+      row.addEventListener('click', function () { var l = lastOf(r); if (l) map.setView([l.lat, l.lon], Math.max(map.getZoom(), 15)); });
+      ordPanel.appendChild(row);
+    });
+  }
+
   updateAuthUI();
   render(); renderRoutes();
   loadConfig().then(function () {
@@ -1403,7 +1482,8 @@
     if (qe && eventList.some(function (e) { return e.id === qe; })) enterArchive(qe);
   });
   schedule();
-  setInterval(function () { if (!document.hidden) loadConfig(); }, 60000);
+  // Config biasa dimuat ulang hanya saat versinya naik (lihat pollLive). Cadangan tiap 10 menit (mis. token admin kedaluwarsa).
+  setInterval(function () { if (!document.hidden && !idle) loadConfig(); }, 600000);
   // Penanda "diam" tetap akurat walau polling dijeda/jarang: cek tiap 30 dtk, gambar ulang hanya bila himpunan pelari diam berubah.
   var staleKey = '';
   setInterval(function () {
