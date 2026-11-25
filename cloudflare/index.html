@@ -191,7 +191,11 @@
       <div id="gpx-list"></div>
     </details>
     <details id="pend" hidden>
-      <summary>Antrean dari email (<span id="pend-n">0</span>)</summary>
+      <summary>Antrean dari email (<span id="pend-n">0</span>) <span id="mail-badge" class="stats"></span></summary>
+      <div class="stats row" style="margin-bottom:6px;align-items:center;gap:8px">
+        <button id="mail-btn" type="button" class="primary" title="Script Google (Apps Script) hanya membaca Gmail saat diaktifkan. Saat mati, script berhenti sendiri dalam beberapa detik.">Aktifkan script Google email</button>
+        <span id="mail-info"></span>
+      </div>
       <div class="stats" id="pend-hint" style="margin-bottom:6px"></div>
       <div id="auto-wrap" class="stats" hidden style="margin-bottom:6px"><label>Terima otomatis ke <select id="auto-sel" title="Terima otomatis hanya ke SATU event"></select></label></div>
       <div id="pend-list"></div>
@@ -783,6 +787,7 @@
       $('interval').value = String(serverInterval);
       activeList = d.active || []; eventList = d.events || []; evRoutesMap = d.evRoutes || {}; autoEventId = d.autoEventId || '';
       pickSel();
+      renderMailScript(!!d.emailScript, d.emailScriptSeen || 0);
       renderPending(d.pending || []);
       renderQlog(d.qlog || []);
       gpxOn = d.useGpx !== false;
@@ -813,6 +818,18 @@
     items.forEach(function (l) {
       box.appendChild(el('div', '', fmtTime(l.t) + ' ' + (QLOG_ICON[l.k] || '•') + ' ' + l.m));
     });
+  }
+  var mailOn = false;
+  function renderMailScript(on, seen) {
+    mailOn = on;
+    var b = $('mail-btn');
+    if (!b) return;
+    b.textContent = on ? 'Matikan script Google email' : 'Aktifkan script Google email';
+    b.classList.toggle('primary', !on);
+    $('mail-badge').textContent = on ? '· script aktif' : '· script mati';
+    $('mail-info').textContent = on
+      ? (seen ? 'Script terakhir menghubungi server: ' + fmtTime(seen) : 'Aktif; menunggu script Google menghubungi server (maks. 1 menit).')
+      : 'Mati: script Google tidak membaca Gmail dan tidak mengisi antrean.';
   }
   var pendOpened = false;
   function renderPending(items) {
@@ -1311,6 +1328,7 @@
     this.title = only ? 'Tampilkan daftar pelari' : 'Tampilkan hanya peta';
     setTimeout(function () { map.invalidateSize(); }, 50);
   });
+  $('mail-btn').addEventListener('click', function () { adminOp({ op: 'setSettings', emailScript: !mailOn }); });
   $('gpx-use').addEventListener('change', function () { adminOp({ op: 'setSettings', useGpx: this.checked }); });
   $('interval').addEventListener('change', function () { adminOp({ op: 'setSettings', interval: +$('interval').value }); });
   $('fit').addEventListener('click', fitAll);

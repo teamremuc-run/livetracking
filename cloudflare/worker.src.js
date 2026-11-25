@@ -939,6 +939,10 @@ export class Store {
           settings.interval = iv;
         }
         if (b.useGpx !== undefined) settings.useGpx = !!b.useGpx;
+        if (b.emailScript !== undefined) { // saklar script Google (Apps Script email); mati = script berhenti sendiri tanpa menyentuh Gmail
+          settings.emailScript = !!b.emailScript;
+          await this.qlog('auto', 'Script Google email ' + (settings.emailScript ? 'DIAKTIFKAN' : 'DIMATIKAN') + ' oleh admin');
+        }
         if (b.autoEventId !== undefined) { // event tujuan terima-otomatis: '' = otomatis (berjalan tertua), 'off' = mati, atau id event aktif
           const v = String(b.autoEventId || '');
           if (v && v !== 'off' && !evs.some((e) => e.id === v)) return bad('Event tujuan terima-otomatis tidak ditemukan');
@@ -976,6 +980,8 @@ export class Store {
       // Sinkron dengan Gmail: items = SEMUA email LiveTrack yang masih belum dibaca. Yang sudah diputuskan admin dikembalikan
       // di markRead (Apps Script menandainya terbaca); yang sudah dibaca/hilang dari Gmail dibuang dari antrean.
       case 'sync': {
+        if (settings.emailScript !== true) return out({ ok: true, enabled: false, queued: 0, dup: 0, invalid: 0, pruned: 0, markRead: [], alerts: [] });
+        settings.emailScriptSeen = Date.now(); await s.put('settings', settings); // terakhir script menghubungi server
         const items = (Array.isArray(b.items) ? b.items : []).slice(0, 200);
         const rejected = (await s.get('rejected')) || [];
         const handled = (await s.get('handled')) || [];
@@ -1177,6 +1183,14 @@ export default {
     try {
       // Penerima link dari Google Apps Script (email live track). Rahasia: secret INGEST_SECRET (Authorization: Bearer ...).
       // Dua alamat diterima: POST /api/ingest dan POST / (agar URL Apps Script lama tetap jalan).
+      // Status saklar untuk Apps Script (ringan, tanpa menyentuh Gmail): GET /api/script -> {enabled}
+      if (request.method === 'GET' && u.pathname === '/api/script') {
+        if (!env.INGEST_SECRET) return fail('INGEST_SECRET belum diset di Worker', 503);
+        const h0 = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+        if (!safeEq(h0, env.INGEST_SECRET)) { await new Promise((r) => setTimeout(r, 600)); return fail('Unauthorized', 401); }
+        const st0 = await getState(env, true);
+        return jsonRes({ enabled: !!(st0.settings && st0.settings.emailScript === true) });
+      }
       if (request.method === 'POST' && (u.pathname === '/api/ingest' || u.pathname === '/' || u.pathname === '/api/sync' || u.pathname === '/api/ack')) {
         if (!env.INGEST_SECRET) return fail('INGEST_SECRET belum diset di Worker', 503);
         const h = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
@@ -1218,7 +1232,7 @@ export default {
         const runners = admin ? st.runners : st.runners.filter((r) => !r.chk).map((r) => ({ id: r.id, name: r.name, color: r.color, eventId: r.eventId }));
         const useGpx = !(st.settings && st.settings.useGpx === false);
         const showRoutes = admin || useGpx; // tamu tidak menerima rute bila admin mematikan GPX
-        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, interval: (st.settings && st.settings.interval) || 30, active: st.active || [], events: st.events || [] });
+        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? !!(st.settings && st.settings.emailScript === true) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, interval: (st.settings && st.settings.interval) || 30, active: st.active || [], events: st.events || [] });
       }
       if (u.pathname === '/api/route') {
         if (!(await isAdmin(request, env))) {

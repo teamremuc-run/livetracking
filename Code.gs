@@ -3,6 +3,7 @@
 //  - Antrean admin hanya berisi email LiveTrack yang BELUM DIBACA.
 //  - Email tetap belum dibaca selama menunggu keputusan admin.
 //  - Setelah admin Terima/Tolak, email ditandai TERBACA oleh script ini (maks. 1 menit kemudian).
+//  - Script hanya bekerja saat tombol "Aktifkan script Google email" di panel admin menyala.
 //  - Jika email dibaca/dihapus/dilepas labelnya manual di Gmail, otomatis hilang dari antrean.
 // Script Properties (Project Settings):
 //   WORKER_URL    = https://runner-livetrack-workers.rizaldwiputra.workers.dev   (akhiran /api/ingest juga boleh)
@@ -16,6 +17,18 @@ function processLiveTrackEmails() {
   const base = (props.getProperty('WORKER_URL') || '').replace(/\/(api\/ingest)?\/?$/, '');
   const secret = props.getProperty('INGEST_SECRET');
   if (!base || !secret) throw new Error('Isi Script Properties WORKER_URL dan INGEST_SECRET dulu.');
+
+  // Saklar dari panel admin ("Aktifkan script Google email"). Mati = langsung berhenti, Gmail tidak disentuh.
+  try {
+    const st = UrlFetchApp.fetch(base + '/api/script', { headers: { Authorization: 'Bearer ' + secret }, muteHttpExceptions: true });
+    if (st.getResponseCode() !== 200 || !JSON.parse(st.getContentText()).enabled) {
+      Logger.log('Script dimatikan dari panel admin (HTTP ' + st.getResponseCode() + '), dilewati.');
+      return;
+    }
+  } catch (e) {
+    Logger.log('Gagal cek status saklar: ' + e);
+    return;
+  }
 
   const threads = GmailApp.search('label:' + LABEL + ' is:unread', 0, MAX_THREADS);
   const items = [];
