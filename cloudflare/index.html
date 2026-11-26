@@ -2,19 +2,27 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Live Track Map</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
 <meta name="theme-color" content="#1b1c1f">
+<link rel="manifest" href="/manifest.webmanifest">
+<script>if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js').catch(function () {}); });</script>
+<link rel="icon" type="image/png" sizes="48x48" href="/icons/favicon-48.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LiveTrack">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <style>
-  /* Live Track Map — tema graphite: abu arang seperti ujung pensil, satu aksen biru baja, angka kondensed seperti papan KM */
+  /* Live Track Map — tema graphite: abu arang seperti ujung pensil, hitam, dan satu aksen merah, angka kondensed seperti papan KM */
   :root {
     color-scheme: dark;
     --bg:#1b1c1f; --surface:#26282c; --fg:#e8e9ec; --muted:#9a9ea7; --line:#3a3d43; --line-soft:#31343a;
-    --panel:#202125; --accent:#8db0ff; --accent-fg:#14171d; --accent-soft:#2b3550;
+    --panel:#202125; --accent:#ff4d52; --accent-fg:#150c0c; --accent-soft:#3d2326;
     --live:#5fd6a4; --live-soft:#1f3a31; --warn:#f2a65a; --warn-soft:#3a2f23; --bad:#ff8a90; --bad-soft:#412628;
     --shadow:0 1px 2px rgba(0,0,0,.45), 0 4px 14px rgba(0,0,0,.35);
     --r:10px; --r-sm:7px;
@@ -28,8 +36,9 @@
 
   /* ---- Tata letak: HP = peta di atas + lembar bawah; desktop = panel kiri + peta ---- */
   #app { display: flex; flex-direction: column; height: 100%; }
+  @media (display-mode: standalone) { body { padding-top: env(safe-area-inset-top); background: var(--bg); } #toggle { top: calc(10px + env(safe-area-inset-top)); } }
   #map { flex: 1 1 52%; min-height: 220px; z-index: 0; }
-  #side { flex: 1 1 48%; overflow: auto; background: var(--panel); padding: 0 14px 28px;
+  #side { flex: 1 1 48%; overflow: auto; background: var(--panel); padding: 0 14px calc(28px + env(safe-area-inset-bottom));
     border-radius: 16px 16px 0 0; margin-top: -14px; position: relative; z-index: 500;
     box-shadow: 0 -6px 18px rgba(0,0,0,.45); overscroll-behavior: contain; }
   @media (min-width: 820px) {
@@ -166,7 +175,7 @@
   .route .tag { font-size: 12px; color: var(--accent); }
 
   /* ---- Peta ---- */
-  #toggle { position: fixed; top: 10px; right: 10px; z-index: 1200; box-shadow: var(--shadow); min-height: 36px; padding: 6px 13px;
+  #toggle { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); z-index: 1200; box-shadow: var(--shadow); min-height: 36px; padding: 6px 13px;
     font-size: 13.5px; font-weight: 600; background: var(--surface); }
   .pin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.5);
     color: #fff; font: 700 12px/1 var(--f-num); display: flex; align-items: center; justify-content: center; }
@@ -188,7 +197,7 @@
   .locbtn.active { color: var(--accent); }
   @keyframes locpulse { 50% { opacity: .35; } }
   .leaflet-bottom.leaflet-right .leaflet-control.locwrap { margin-bottom: 22px; margin-right: 10px; }
-  .me { width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(26,115,232,.35), 0 1px 4px rgba(0,0,0,.5); }
+  .me { width: 18px; height: 18px; border-radius: 50%; background: #f1f2f4; border: 3px solid #ff4d52; box-shadow: 0 0 0 3px rgba(255,77,82,.3), 0 1px 4px rgba(0,0,0,.5); }
 
   .ordwrap { text-align: right; max-width: 250px; }
   .leaflet-top.leaflet-right .ordwrap { margin-top: 54px; margin-right: 10px; }
@@ -1547,7 +1556,7 @@
     if (!locMarker) {
       locMarker = L.marker(locLL, { interactive: false, keyboard: false, zIndexOffset: -500,
         icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(map);
-      locCircle = L.circle(locLL, { radius: acc, color: '#1a73e8', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(map);
+      locCircle = L.circle(locLL, { radius: acc, color: '#ff4d52', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(map);
     } else {
       locMarker.setLatLng(locLL); locCircle.setLatLng(locLL); locCircle.setRadius(acc);
     }

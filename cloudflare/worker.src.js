@@ -6,6 +6,35 @@ const LTParse = (function () { var module = { exports: {} };
 /*__PARSE__*/
 return module.exports; })();
 const INDEX_HTML = __INDEX_HTML__;
+/*__PWA_ICONS__*/
+// ---- PWA: manifest, service worker, ikon (logo TEAM REMUC) ----
+const PWA_MANIFEST = JSON.stringify({
+  name: 'Live Track Map - TEAM REMUC', short_name: 'LiveTrack', description: 'Posisi pelari langsung dari Garmin dan COROS',
+  lang: 'id', start_url: '/', scope: '/', id: '/', display: 'standalone', orientation: 'any',
+  background_color: '#1b1c1f', theme_color: '#1b1c1f',
+  icons: [
+    { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+    { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+  ],
+});
+// Service worker: HANYA cangkang halaman (/ dan ikon) yang di-cache, network-first. Semua /api/* dan domain lain
+// (peta, Leaflet, font) tidak disentuh, jadi data pelari selalu langsung dari server dan tidak menambah permintaan.
+const PWA_SW = `const C='ltm-shell-v1';
+self.addEventListener('install',function(e){self.skipWaiting();});
+self.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==C;}).map(function(k){return caches.delete(k);}));}).then(function(){return self.clients.claim();}));});
+self.addEventListener('fetch',function(e){
+  var r=e.request,u=new URL(r.url);
+  if(r.method!=='GET'||u.origin!==self.location.origin||u.pathname.indexOf('/api/')===0||u.pathname==='/sw.js') return;
+  var nav=r.mode==='navigate', icon=u.pathname.indexOf('/icons/')===0||u.pathname==='/manifest.webmanifest';
+  if(!nav&&!icon) return;
+  var key=nav?'/':u.pathname;
+  e.respondWith(fetch(r).then(function(res){
+    if(res&&res.ok&&(nav?u.pathname==='/':true)){var cp=res.clone();caches.open(C).then(function(c){c.put(key,cp);});}
+    return res;
+  }).catch(function(){return caches.match(key).then(function(m){return m||new Response('Offline. Sambungkan internet untuk melihat posisi pelari.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});});}));
+});`;
+const b64bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
 const ALLOWED_HOST = /(^|\.)(garmin\.com|coros\.com)$/i;
 const MAX_SUBREQ = 48;
@@ -1377,6 +1406,9 @@ export default {
         return new Response(INDEX_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       }
       if (u.pathname === '/healthz') return new Response('ok');
+      if (u.pathname === '/manifest.webmanifest') return new Response(PWA_MANIFEST, { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
+      if (u.pathname === '/sw.js') return new Response(PWA_SW, { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' } });
+      if (u.pathname.indexOf('/icons/') === 0 && PWA_ICONS[u.pathname.slice(7)]) return new Response(b64bytes(PWA_ICONS[u.pathname.slice(7)]), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=604800' } });
 
       if (u.pathname === '/api/login' && request.method === 'POST') {
         const b = await request.json().catch(() => ({}));
