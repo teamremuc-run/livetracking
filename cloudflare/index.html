@@ -7,26 +7,19 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
-<meta name="theme-color" content="#111a2b">
+<meta name="theme-color" content="#1b1c1f">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <style>
-  /* Live Track Map — tampilan "kontrol lomba": kertas bib, tinta biru malam, angka kondensed seperti papan KM */
+  /* Live Track Map — tema graphite: abu arang seperti ujung pensil, satu aksen biru baja, angka kondensed seperti papan KM */
   :root {
-    --bg:#f3f4f1; --surface:#ffffff; --fg:#111a2b; --muted:#5d6676; --line:#dcdfe4; --line-soft:#e9ebee;
-    --panel:#eceee9; --accent:#1c4ed8; --accent-fg:#fff; --accent-soft:#e3eafc;
-    --live:#0f8a5f; --live-soft:#def5ec; --warn:#b4520a; --warn-soft:#fff1e0; --bad:#c0262d; --bad-soft:#fde8e8;
-    --shadow:0 1px 2px rgba(17,26,43,.08), 0 4px 14px rgba(17,26,43,.08);
+    color-scheme: dark;
+    --bg:#1b1c1f; --surface:#26282c; --fg:#e8e9ec; --muted:#9a9ea7; --line:#3a3d43; --line-soft:#31343a;
+    --panel:#202125; --accent:#8db0ff; --accent-fg:#14171d; --accent-soft:#2b3550;
+    --live:#5fd6a4; --live-soft:#1f3a31; --warn:#f2a65a; --warn-soft:#3a2f23; --bad:#ff8a90; --bad-soft:#412628;
+    --shadow:0 1px 2px rgba(0,0,0,.45), 0 4px 14px rgba(0,0,0,.35);
     --r:10px; --r-sm:7px;
     --f-body: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --f-num: "Barlow Semi Condensed", "Barlow", system-ui, sans-serif;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg:#0e1420; --surface:#172030; --fg:#e8ecf3; --muted:#95a0b3; --line:#2a3548; --line-soft:#212b3c;
-      --panel:#0b101a; --accent:#6c93ff; --accent-fg:#0b1020; --accent-soft:#1d2a4d;
-      --live:#4cd39b; --live-soft:#12372b; --warn:#f5a259; --warn-soft:#3a2713; --bad:#ff8087; --bad-soft:#40181b;
-      --shadow:0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.35);
-    }
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg);
@@ -38,7 +31,7 @@
   #map { flex: 1 1 52%; min-height: 220px; z-index: 0; }
   #side { flex: 1 1 48%; overflow: auto; background: var(--panel); padding: 0 14px 28px;
     border-radius: 16px 16px 0 0; margin-top: -14px; position: relative; z-index: 500;
-    box-shadow: 0 -6px 18px rgba(17,26,43,.16); overscroll-behavior: contain; }
+    box-shadow: 0 -6px 18px rgba(0,0,0,.45); overscroll-behavior: contain; }
   @media (min-width: 820px) {
     #app { flex-direction: row-reverse; }
     #map { flex: 1 1 auto; }
@@ -182,7 +175,13 @@
     border-radius: 6px; padding: 2px 8px; box-shadow: var(--shadow); }
   .leaflet-tooltip-top.rlabel::before { border-top-color: var(--surface); }
   .leaflet-popup-content { margin: 10px 12px; font: 13px/1.4 var(--f-body); }
-  .leaflet-bar a, .leaflet-bar a:hover { color: #111a2b; }
+  .leaflet-bar a, .leaflet-bar a:hover { color: #e8e9ec; background: var(--surface); border-color: var(--line); }
+  .leaflet-bar { border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .leaflet-container { background: #2a2c30; }
+  .leaflet-tile-pane { filter: grayscale(.9) brightness(.82) contrast(1.08); } /* peta ikut nuansa graphite; penanda pelari tetap berwarna */
+  .leaflet-control-attribution { background: rgba(32,33,37,.8) !important; color: var(--muted) !important; }
+  .leaflet-control-attribution a { color: var(--accent) !important; }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--surface); color: var(--fg); }
   .locbtn { width: 40px; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center;
     background: var(--surface); color: var(--muted); border: 0; border-radius: var(--r-sm); box-shadow: var(--shadow); }
   .locbtn.busy { color: var(--accent); animation: locpulse 1s infinite; }
@@ -202,7 +201,7 @@
   .ordrow .km { color: var(--muted); font-variant-numeric: tabular-nums; }
   .ordhead { color: var(--muted); font-size: 12px; padding-bottom: 4px; border-bottom: 1px solid var(--line); margin-bottom: 3px; }
 
-  #toast { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 1300; max-width: calc(100% - 28px); background: #111a2b; color: #fff;
+  #toast { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 1300; max-width: calc(100% - 28px); background: #eceef2; color: #1b1c1f;
     padding: 10px 16px; border-radius: 10px; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.35); display: none; }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
