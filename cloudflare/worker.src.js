@@ -390,6 +390,15 @@ const newRs = () => ({ status: 'waiting', message: '', tail: [], cum: 0, count: 
 // Tanda tangan isi baris 'live' tanpa bagian yang berubah tiap putaran (fetchedAt, cQAt, updatedAt, savedAt).
 const liveSig = (live) => JSON.stringify(live.runners, (k, v) => (k === 'fetchedAt' || k === 'cQAt') ? undefined : v);
 const kmOf = (x) => ((x.last && x.last[6] > 0 ? x.last[6] : x.cum) / 1000);
+// Script Google email otomatis: menyala selama ada minimal satu event berstatus 'running' (jadwal mulai sudah lewat),
+// mati sendiri begitu semua event selesai/dibatalkan/belum mulai. Tidak ada saklar manual.
+const emailAuto = (list) => (list || []).some((e) => e && e.status === 'running');
+// Saklar manual (toggle) menimpa mode otomatis, tetapi hanya selama status otomatis belum berubah:
+// begitu event mulai/selesai (status otomatis berganti), penimpaan kedaluwarsa dan mode otomatis berlaku lagi.
+const emailOn = (settings, list) => {
+  const auto = emailAuto(list), o = settings && settings.emailOverride;
+  return o && o.base === auto ? !!o.val : auto;
+};
 const pubEvent = (ev) => ev ? { id: ev.id, name: ev.name, status: ev.status, startedAt: ev.startedAt || null, startAt: ev.startAt || null, endAt: ev.endAt || null, endedAt: ev.endedAt || null } : null;
 function lastObj(a) { return a ? { t: a[0], lat: a[1], lon: a[2], alt: a[3], hr: a[4], speed: a[5], dist: a[6] } : null; }
 function thin(arr, max) {
@@ -887,7 +896,7 @@ export class Store {
       if (ev.status === 'scheduled' && now >= ev.startAt) {
         ev.status = 'running'; ev.startedAt = now; started = true;
         await this.putLive(ev.id, { runners: {} });
-        await this.qlog('event', 'Event terjadwal "' + ev.name + '" dimulai');
+        await this.qlog('event', 'Event terjadwal "' + ev.name + '" dimulai; script Google email menyala otomatis');
       }
     }
     if (started) { await s.put('evs', evs); await this.autoApprove(); }
@@ -1004,6 +1013,35 @@ export class Store {
         await s.setAlarm(now + 500);
         return out({ ok: true, id });
       }
+      case 'updateEvent': { // ubah event yang belum diarsipkan (terjadwal/berjalan): nama, waktu mulai (hanya terjadwal), waktu selesai
+        const ev = evs.find((e) => e.id === String(b.id || ''));
+        if (!ev) return bad('Event tidak ditemukan atau sudah diarsipkan');
+        const now = Date.now();
+        if (b.name !== undefined) {
+          const nm = cleanName(b.name, '');
+          if (!nm) return bad('Nama event wajib diisi');
+          if (evs.some((e) => e.id !== ev.id && e.name.toLowerCase() === nm.toLowerCase())) return bad('Sudah ada event aktif bernama "' + nm + '"');
+          ev.name = nm;
+        }
+        let startNow = false;
+        if (b.startAt !== undefined) {
+          if (ev.status !== 'scheduled') { if (+b.startAt > 0) return bad('Waktu mulai tidak bisa diubah setelah event berjalan'); }
+          else if (+b.startAt > now + 5000) ev.startAt = +b.startAt;
+          else startNow = true; // dikosongkan / sudah lewat: mulai sekarang
+        }
+        if (b.endAt !== undefined) {
+          const endAt = +b.endAt > 0 ? +b.endAt : 0;
+          const from = ev.status === 'scheduled' && !startNow ? ev.startAt : now;
+          if (endAt && endAt <= Math.max(now, from)) return bad('Waktu selesai harus setelah waktu mulai');
+          if (endAt && endAt > now + 14 * 86400000) return bad('Waktu selesai terlalu jauh (maks 14 hari)');
+          ev.endAt = endAt || null;
+        }
+        if (startNow) { ev.status = 'running'; ev.startedAt = now; delete ev.startAt; await this.putLive(ev.id, { runners: {} }); }
+        await s.put('evs', evs);
+        await this.qlog('event', 'Event "' + ev.name + '" diubah' + (startNow ? ' dan dimulai sekarang' : ''));
+        if (startNow) { await this.autoApprove(); await s.setAlarm(now + 500); } else await this.rearm();
+        return out({ ok: true, id: ev.id, started: startNow });
+      }
       case 'endEvent': {
         const pe = pickEv(b.id || b.eventId, true);
         if (pe.err) return bad(pe.err);
@@ -1043,9 +1081,10 @@ export class Store {
           settings.corosFast = !!b.corosFast;
           await this.qlog('auto', 'Polling COROS 5 detik ' + (settings.corosFast ? 'DIAKTIFKAN' : 'DIMATIKAN') + ' oleh admin');
         }
-        if (b.emailScript !== undefined) { // saklar script Google (Apps Script email); mati = script berhenti sendiri tanpa menyentuh Gmail
-          settings.emailScript = !!b.emailScript;
-          await this.qlog('auto', 'Script Google email ' + (settings.emailScript ? 'DIAKTIFKAN' : 'DIMATIKAN') + ' oleh admin');
+        if (b.emailScript !== undefined) { // toggle script Google email: menimpa mode otomatis sampai event berikutnya mulai/selesai
+          const auto = emailAuto(evs), val = !!b.emailScript;
+          settings.emailOverride = val === auto ? null : { val, base: auto };
+          await this.qlog('auto', 'Script Google email ' + (val ? 'DIAKTIFKAN' : 'DIMATIKAN') + ' oleh admin' + (val === auto ? ' (kembali otomatis)' : ' (manual)'));
         }
         if (b.autoEventId !== undefined) { // event tujuan terima-otomatis: '' = otomatis (berjalan tertua), 'off' = mati, atau id event aktif
           const v = String(b.autoEventId || '');
@@ -1084,7 +1123,7 @@ export class Store {
       // Sinkron dengan Gmail: items = SEMUA email LiveTrack yang masih belum dibaca. Yang sudah diputuskan admin dikembalikan
       // di markRead (Apps Script menandainya terbaca); yang sudah dibaca/hilang dari Gmail dibuang dari antrean.
       case 'sync': {
-        if (settings.emailScript !== true) return out({ ok: true, enabled: false, queued: 0, dup: 0, invalid: 0, pruned: 0, markRead: [], alerts: [] });
+        if (!emailOn(settings, evs)) return out({ ok: true, enabled: false, queued: 0, dup: 0, invalid: 0, pruned: 0, markRead: [], alerts: [] });
         settings.emailScriptSeen = Date.now(); await s.put('settings', settings); // terakhir script menghubungi server
         const items = (Array.isArray(b.items) ? b.items : []).slice(0, 200);
         const rejected = (await s.get('rejected')) || [];
@@ -1279,7 +1318,7 @@ export class Store {
   }
 }
 
-const ADMIN_OPS = ['addRunner', 'importRunners', 'updateRunner', 'removeRunner', 'addRoute', 'removeRoute', 'setPrimary', 'approvePending', 'rejectPending', 'setSettings', 'startEvent', 'endEvent', 'deleteEvent'];
+const ADMIN_OPS = ['addRunner', 'importRunners', 'updateRunner', 'removeRunner', 'addRoute', 'removeRoute', 'setPrimary', 'approvePending', 'rejectPending', 'setSettings', 'startEvent', 'updateEvent', 'endEvent', 'deleteEvent'];
 
 export default {
   async fetch(request, env) {
@@ -1293,7 +1332,7 @@ export default {
         const h0 = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
         if (!safeEq(h0, env.INGEST_SECRET)) { await new Promise((r) => setTimeout(r, 600)); return fail('Unauthorized', 401); }
         const st0 = await getState(env, true);
-        return jsonRes({ enabled: !!(st0.settings && st0.settings.emailScript === true) });
+        return jsonRes({ enabled: emailOn(st0.settings, st0.active) });
       }
       if (request.method === 'POST' && (u.pathname === '/api/ingest' || u.pathname === '/' || u.pathname === '/api/sync' || u.pathname === '/api/ack')) {
         if (!env.INGEST_SECRET) return fail('INGEST_SECRET belum diset di Worker', 503);
@@ -1336,7 +1375,7 @@ export default {
         const runners = admin ? st.runners : st.runners.filter((r) => !r.chk).map((r) => ({ id: r.id, name: r.name, color: r.color, eventId: r.eventId }));
         const useGpx = !(st.settings && st.settings.useGpx === false);
         const showRoutes = admin || useGpx; // tamu tidak menerima rute bila admin mematikan GPX
-        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? !!(st.settings && st.settings.emailScript === true) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, cfgVer: (st.settings && st.settings.cfgVer) || 0, interval: (st.settings && st.settings.interval) || 30, corosFast: !!(st.settings && st.settings.corosFast), active: st.active || [], events: st.events || [] });
+        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? emailOn(st.settings, st.active) : undefined, emailManual: admin ? !!(st.settings && st.settings.emailOverride && st.settings.emailOverride.base === emailAuto(st.active)) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, cfgVer: (st.settings && st.settings.cfgVer) || 0, interval: (st.settings && st.settings.interval) || 30, corosFast: !!(st.settings && st.settings.corosFast), active: st.active || [], events: st.events || [] });
       }
       if (u.pathname === '/api/route') {
         if (!(await isAdmin(request, env))) {

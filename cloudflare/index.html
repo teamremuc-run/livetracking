@@ -239,8 +239,16 @@
         <input id="ev-name" placeholder="Nama event, mis. Jakarta 30 Jam" maxlength="60" autocomplete="off">
         <label class="evt">Mulai (kosongkan = sekarang)<input id="ev-start-at" type="datetime-local"></label>
         <label class="evt">Selesai otomatis (opsional)<input id="ev-end-at" type="datetime-local"></label>
-        <label class="evt" title="Rute GPX milik event ini. Opsional; bisa juga diunggah nanti selama event berjalan atau terjadwal.">Rute GPX (opsional)<input id="ev-gpx" type="file" accept=".gpx,.xml,application/gpx+xml,text/xml" multiple></label>
+        <label class="evt" title="Rute GPX milik event ini. Opsional. GPX hanya bisa diunggah di sini (buat event) atau lewat Edit event.">Rute GPX (opsional)<input id="ev-gpx" type="file" accept=".gpx,.xml,application/gpx+xml,text/xml" multiple></label>
         <button class="primary" id="ev-go" type="submit">Mulai event</button>
+      </form></details>
+      <details id="ev-edit-box" hidden><summary>Edit event ini</summary>
+      <form id="event-edit">
+        <label class="evt">Nama event<input id="ee-name" maxlength="60" autocomplete="off" required></label>
+        <label class="evt" id="ee-start-wrap">Mulai<input id="ee-start-at" type="datetime-local"></label>
+        <label class="evt">Selesai otomatis (kosongkan = manual)<input id="ee-end-at" type="datetime-local"></label>
+        <label class="evt" title="Tambah rute GPX ke event ini. Mengunggah GPX hanya bisa di sini atau saat membuat event.">Tambah rute GPX (opsional)<input id="ee-gpx" type="file" accept=".gpx,.xml,application/gpx+xml,text/xml" multiple></label>
+        <button class="primary" id="ee-go" type="submit">Simpan perubahan</button>
       </form></details>
       <div class="row" style="margin:0">
         <label id="ev-sel-wrap" hidden>Event live
@@ -293,8 +301,6 @@
       <summary>Rute GPX</summary>
       <div id="gpx-admin" class="row" hidden>
         <label title="Jika dimatikan, rute tidak tampil di peta dan tidak dipakai mengurutkan pelari (untuk semua pengguna)"><input type="checkbox" id="gpx-use"> Pakai rute GPX</label>
-        <button id="gpx-btn" type="button" class="primary">Unggah file GPX</button>
-        <input id="gpx-file" type="file" accept=".gpx,.xml,application/gpx+xml,text/xml" multiple hidden>
       </div>
       <div id="gpx-note" class="empty" hidden></div>
       <div id="gpx-list"></div>
@@ -302,7 +308,7 @@
     <details id="pend" hidden>
       <summary>Antrean dari email (<span id="pend-n">0</span>) <span id="mail-badge" class="stats"></span></summary>
       <div class="stats row" style="margin-bottom:6px;align-items:center;gap:8px">
-        <button id="mail-btn" type="button" class="primary" title="Script Google (Apps Script) hanya membaca Gmail saat diaktifkan. Saat mati, script berhenti sendiri dalam beberapa detik.">Aktifkan script Google email</button>
+        <button id="mail-btn" type="button" title="Mode otomatis: menyala saat ada event berjalan, mati saat tidak ada. Toggle ini menimpa mode otomatis sampai event berikutnya mulai atau selesai.">Matikan script</button>
         <span id="mail-info"></span>
       </div>
       <div class="stats" id="pend-hint" style="margin-bottom:6px"></div>
@@ -839,13 +845,13 @@
     $('gpx-admin').hidden = !edit;
     var note = $('gpx-note');
     note.textContent = viewing ? 'Rute GPX milik event arsip ini (hanya lihat).'
-      : !eventInfo ? 'GPX diunggah di dalam event. Buat event dulu; GPX bersifat opsional.'
+      : !eventInfo ? 'GPX diunggah saat membuat event atau lewat Edit event. Buat event dulu; GPX bersifat opsional.'
       : !edit && isAdmin ? 'Event sudah selesai; rute tidak bisa diubah.' : '';
     note.hidden = !note.textContent;
     box.textContent = '';
     var list = gpxOn ? routes : routeMeta;
     if (!gpxOn) box.appendChild(el('div', 'alert', 'GPX nonaktif: rute tidak tampil di peta dan tidak dipakai mengurutkan pelari.'));
-    if (!list.length) { box.appendChild(el('div', 'empty', edit ? 'Event ini belum punya rute GPX (opsional). Unggah file GPX di atas bila ada.' : 'Event ini tidak memakai rute GPX.')); return; }
+    if (!list.length) { box.appendChild(el('div', 'empty', edit ? 'Event ini belum punya rute GPX (opsional). Tambahkan lewat Edit event.' : 'Event ini tidak memakai rute GPX.')); return; }
     var pr = gpxOn ? primaryRoute() : null;
     list.forEach(function (rt) {
       var row = el('div', 'route');
@@ -932,7 +938,7 @@
       $('interval').value = String(serverInterval);
       activeList = d.active || []; eventList = d.events || []; evRoutesMap = d.evRoutes || {}; autoEventId = d.autoEventId || '';
       pickSel();
-      renderMailScript(!!d.emailScript, d.emailScriptSeen || 0);
+      renderMailScript(!!d.emailScript, d.emailScriptSeen || 0, !!d.emailManual);
       renderPending(d.pending || []);
       renderQlog(d.qlog || []);
       gpxOn = d.useGpx !== false;
@@ -965,16 +971,14 @@
     });
   }
   var mailOn = false;
-  function renderMailScript(on, seen) {
+  function renderMailScript(on, seen, manual) {
     mailOn = on;
     var b = $('mail-btn');
-    if (!b) return;
-    b.textContent = on ? 'Matikan script Google email' : 'Aktifkan script Google email';
-    b.classList.toggle('primary', !on);
+    if (b) { b.textContent = on ? 'Matikan script' : 'Nyalakan script'; b.classList.toggle('primary', !on); }
     $('mail-badge').textContent = on ? '· script aktif' : '· script mati';
-    $('mail-info').textContent = on
-      ? (seen ? 'Script terakhir menghubungi server: ' + fmtTime(seen) : 'Aktif; menunggu script Google menghubungi server (maks. 1 menit).')
-      : 'Mati: script Google tidak membaca Gmail dan tidak mengisi antrean.';
+    var why = manual ? 'Diatur manual; kembali otomatis saat event berikutnya mulai atau selesai.'
+      : on ? 'Otomatis: menyala selama ada event berjalan.' : 'Otomatis: mati karena tidak ada event berjalan; menyala sendiri saat event dimulai.';
+    $('mail-info').textContent = why + (on ? (seen ? ' Terakhir dihubungi script: ' + fmtTime(seen) + '.' : ' Menunggu script Google menghubungi server (maks. 1 menit).') : '');
   }
   var pendOpened = false;
   function renderPending(items) {
@@ -1181,6 +1185,7 @@
       line.appendChild(document.createTextNode(' · selesai ' + fmtDT(eventInfo.endedAt) + ' · jejak tersimpan'));
     }
     $('ev-new').hidden = !(isAdmin && !viewing);
+    syncEditForm();
     if (activeList.length === 0 && lastActiveCount !== 0) $('ev-new').open = true; // belum ada event aktif: form dibuka
     lastActiveCount = activeList.length;
     var sw = $('ev-sel-wrap'); sw.hidden = activeList.length < 2 || !!viewing;
@@ -1319,6 +1324,47 @@
       gin.value = '';
     }
   });
+  $('mail-btn').addEventListener('click', function () { adminOp({ op: 'setSettings', emailScript: !mailOn }); });
+  function toLocalInput(ms) {
+    if (!ms) return '';
+    var d = new Date(ms), z = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + 'T' + z(d.getHours()) + ':' + z(d.getMinutes());
+  }
+  var editFor = '';
+  function syncEditForm() {
+    var box = $('ev-edit-box');
+    var can = isAdmin && !viewing && !!eventInfo && (eventInfo.status === 'running' || eventInfo.status === 'scheduled');
+    box.hidden = !can;
+    if (!can) { editFor = ''; return; }
+    var sig = eventInfo.id + '|' + eventInfo.status;
+    if (editFor === sig) return; // jangan menimpa isian yang sedang diketik saat polling
+    editFor = sig;
+    $('ee-name').value = eventInfo.name;
+    var sched = eventInfo.status === 'scheduled';
+    $('ee-start-wrap').hidden = !sched;
+    $('ee-start-at').value = sched ? toLocalInput(eventInfo.startAt) : '';
+    $('ee-end-at').value = toLocalInput(eventInfo.endAt);
+    $('ee-gpx').value = '';
+  }
+  $('event-edit').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    if (!eventInfo) return;
+    var name = $('ee-name').value.trim();
+    if (!name) { toast('Isi nama event'); return; }
+    var body = { op: 'updateEvent', id: eventInfo.id, name: name };
+    if (eventInfo.status === 'scheduled') { var sa = $('ee-start-at').value; body.startAt = sa ? new Date(sa).getTime() : 0; }
+    var ea = $('ee-end-at').value; body.endAt = ea ? new Date(ea).getTime() : 0;
+    var gin = $('ee-gpx'), gfiles = Array.prototype.slice.call(gin.files || []);
+    for (var gi = 0; gi < gfiles.length; gi++) {
+      try { parseGpx(await gfiles[gi].text(), gfiles[gi].name); } catch (e) { toast(gfiles[gi].name + ': ' + e.message); return; }
+    }
+    var r = await adminOp(body);
+    if (r) {
+      toast('Event diperbarui' + (r.started ? ' dan dimulai' : ''));
+      if (gfiles.length) await uploadGpx(gfiles);
+      gin.value = ''; editFor = ''; syncEditForm();
+    }
+  });
   $('ev-end').addEventListener('click', function () {
     var sch = eventInfo && eventInfo.status === 'scheduled';
     if (confirm(sch ? 'Batalkan jadwal event "' + eventInfo.name + '"?' : 'Akhiri event "' + (eventInfo ? eventInfo.name : '') + '"? Jejak akan diarsipkan dan perekaman berhenti.')) adminOp({ op: 'endEvent' });
@@ -1454,7 +1500,6 @@
     }
     return { name: name, km: km / 1000, segs: segs, wpts: wpts, color: randomColor() };
   }
-  $('gpx-btn').addEventListener('click', function () { $('gpx-file').click(); });
   async function uploadGpx(files) {
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
@@ -1471,11 +1516,6 @@
     }
     $('gpx').open = true;
   }
-  $('gpx-file').addEventListener('change', async function () {
-    var files = Array.prototype.slice.call(this.files || []), input = this;
-    await uploadGpx(files);
-    input.value = '';
-  });
 
   // ---- Panel, interval, lokasi saya ----
   $('toggle').addEventListener('click', function () {
@@ -1485,7 +1525,6 @@
     this.title = only ? 'Tampilkan daftar pelari' : 'Tampilkan hanya peta';
     setTimeout(function () { map.invalidateSize(); }, 50);
   });
-  $('mail-btn').addEventListener('click', function () { adminOp({ op: 'setSettings', emailScript: !mailOn }); });
   $('coros-fast').addEventListener('change', function () { adminOp({ op: 'setSettings', corosFast: this.checked }); });
   $('gpx-use').addEventListener('change', function () { adminOp({ op: 'setSettings', useGpx: this.checked }); });
   $('interval').addEventListener('change', function () { adminOp({ op: 'setSettings', interval: +$('interval').value }); });
