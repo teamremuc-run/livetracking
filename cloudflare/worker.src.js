@@ -1042,6 +1042,22 @@ export class Store {
         if (startNow) { await this.autoApprove(); await s.setAlarm(now + 500); } else await this.rearm();
         return out({ ok: true, id: ev.id, started: startNow });
       }
+      case 'loginCheck': {
+        const g = (await s.get('lg:' + String(b.ip))) || { n: 0, until: 0 }, now = Date.now();
+        if (g.until > now) return out({ blocked: true, wait: g.until - now, n: g.n });
+        return out({ blocked: false, n: g.t && now - g.t <= 900000 ? g.n : 0 });
+      }
+      case 'loginFail': {
+        const k = 'lg:' + String(b.ip), now = Date.now();
+        let g = (await s.get(k)) || { n: 0, t: 0, until: 0 };
+        if (!g.t || now - g.t > 900000) g = { n: 0, t: now, until: 0 };
+        g.n++;
+        if (g.n >= 5) g.until = now + 900000;
+        await s.put(k, g);
+        await this.qlog('auto', 'Login admin gagal (' + g.n + 'x)' + (g.until ? '; IP diblokir 15 menit' : ''));
+        return out({ ok: true });
+      }
+      case 'loginOk': { await s.delete('lg:' + String(b.ip)); return out({ ok: true }); }
       case 'endEvent': {
         const pe = pickEv(b.id || b.eventId, true);
         if (pe.err) return bad(pe.err);
@@ -1356,15 +1372,21 @@ export default {
         STATE = null;
         return jsonRes(r, r.status === 'queued' || r.status === 'accepted' ? 201 : 200);
       }
-      if (u.pathname === '/' || u.pathname === '/index.html') {
+      // /admin dan /login memakai halaman yang sama; di sana form login otomatis terbuka (tombol login tidak ada di halaman publik).
+      if (u.pathname === '/' || u.pathname === '/index.html' || /^\/(admin|login)\/?$/.test(u.pathname)) {
         return new Response(INDEX_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       }
       if (u.pathname === '/healthz') return new Response('ok');
 
       if (u.pathname === '/api/login' && request.method === 'POST') {
         const b = await request.json().catch(() => ({}));
+        // Batas percobaan per IP: 5 salah dalam 15 menit -> diblokir 15 menit (disimpan di Durable Object, berlaku lintas isolate).
+        const ip = (request.headers.get('CF-Connecting-IP') || 'unknown').slice(0, 64);
+        const g = await storeCall(env, { op: 'loginCheck', ip }).catch(() => null);
+        if (g && g.blocked) return fail('Terlalu banyak percobaan login. Coba lagi dalam ' + Math.max(1, Math.ceil(g.wait / 60000)) + ' menit', 429);
         const t = await login(env, b.user, b.pass);
-        if (!t) { await new Promise((r) => setTimeout(r, 600)); return fail('User atau password salah', 401); }
+        if (!t) { await storeCall(env, { op: 'loginFail', ip }).catch(() => null); await new Promise((r) => setTimeout(r, 600)); return fail('User atau password salah', 401); }
+        if (g && g.n) await storeCall(env, { op: 'loginOk', ip }).catch(() => null);
         return jsonRes(t);
       }
 
