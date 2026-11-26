@@ -213,6 +213,32 @@
 
   #toast { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 1300; max-width: calc(100% - 28px); background: #eceef2; color: #1b1c1f;
     padding: 10px 16px; border-radius: 10px; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.35); display: none; }
+
+  /* ---- Panduan kirim LiveTrack (Garmin / COROS) ---- */
+  .howto-row { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; flex-wrap: wrap; }
+  .howto-label { color: var(--muted); font-size: 13.5px; margin-right: 2px; }
+  .howto-btn { min-height: 34px; padding: 5px 14px; font-size: 13.5px; font-weight: 600; border-radius: 999px; }
+  dialog#howto { background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 16px; padding: 0; width: min(560px, calc(100% - 24px));
+    max-height: min(86vh, 760px); overflow: auto; box-shadow: 0 18px 50px rgba(0,0,0,.6); }
+  dialog#howto::backdrop { background: rgba(0,0,0,.62); }
+  dialog#howto[open] { display: block; }
+  .howto-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px 10px; background: var(--surface); border-bottom: 1px solid var(--line-soft); }
+  .howto-head h2 { margin: 0; font: 700 21px/1.1 var(--f-num); }
+  .howto-mail { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 16px 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); font-size: 13.5px; color: var(--muted); }
+  .howto-mail code { font: 600 15px/1.2 var(--f-body); color: var(--fg); user-select: all; word-break: break-all; }
+  .howto-mail button { margin-left: auto; min-height: 32px; padding: 4px 12px; font-size: 13.5px; }
+  .howto-tabs { display: flex; gap: 6px; margin: 12px 16px 0; }
+  .howto-tabs button { flex: 1; font-weight: 600; }
+  .howto-tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  dialog#howto section { padding: 0 16px; }
+  dialog#howto h3 { margin: 16px 0 6px; font: 700 17px/1.25 var(--f-num); }
+  .howto-note { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+  dialog#howto ol, dialog#howto ul { margin: 6px 0 0; padding-left: 22px; }
+  dialog#howto li { margin: 0 0 8px; line-height: 1.5; font-size: 14.5px; }
+  dialog#howto li ul { margin-top: 6px; }
+  .howto-hari-h { margin: 6px 0 16px; padding-bottom: 4px; border-top: 1px solid var(--line-soft); }
+  @media (max-width: 819px) { .howto-mail span { flex: 1 1 100%; } .howto-mail code { flex: 1 1 auto; min-width: 0; } }
+  @media (max-width: 819px) { dialog#howto { margin: auto 0 0; width: 100%; max-width: none; max-height: 88vh; border-radius: 16px 16px 0 0; border-bottom: 0; } }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -231,6 +257,11 @@
       <button id="push-btn" type="button" hidden title="Notifikasi di perangkat ini: event dimulai/berakhir, pelari diterima/ditolak. Hanya untuk admin yang sedang login. Di iPhone, aplikasi harus dipasang ke Layar Utama dulu.">🔔 Aktifkan notifikasi</button>
       <button id="push-test" type="button" hidden>Tes</button>
       <button id="logout" type="button" hidden>Keluar</button>
+    </div>
+    <div class="howto-row" id="howto-row">
+      <span class="howto-label">Cara kirim LiveTrack</span>
+      <button type="button" class="howto-btn" data-howto="garmin">Garmin</button>
+      <button type="button" class="howto-btn" data-howto="coros">COROS</button>
     </div>
     <form id="login" hidden autocomplete="on">
       <input id="lg-user" placeholder="User" autocomplete="username" autocapitalize="none" required>
@@ -347,6 +378,61 @@
 </div>
 
 <div id="toast" role="status"></div>
+<dialog id="howto" aria-labelledby="howto-title">
+  <div class="howto-head">
+    <h2 id="howto-title">Cara kirim LiveTrack</h2>
+    <button type="button" class="ico" id="howto-close" aria-label="Tutup">✕</button>
+  </div>
+  <div class="howto-mail">
+    <span>Kirim ke email</span>
+    <code id="howto-email">teamremuc@gmail.com</code>
+    <button type="button" id="howto-copy">Salin</button>
+  </div>
+  <div class="howto-tabs" role="tablist">
+    <button type="button" role="tab" data-howto="garmin" id="tab-garmin">Garmin Connect</button>
+    <button type="button" role="tab" data-howto="coros" id="tab-coros">COROS</button>
+  </div>
+
+  <section id="howto-garmin" role="tabpanel">
+    <h3>Membuat dan mengirim LiveTrack di Garmin Connect</h3>
+    <p class="howto-note">Butuh koneksi Bluetooth aktif antara jam Garmin dan HP (dengan paket data aktif) selama aktivitas berlangsung.</p>
+    <ol>
+      <li>Buka aplikasi <b>Garmin Connect</b> di HP.</li>
+      <li>Ketuk menu <b>More</b> (tiga titik di kanan bawah pada iOS, atau garis tiga di kiri atas pada Android).</li>
+      <li>Pilih <b>Safety &amp; Tracking</b> &gt; <b>LiveTrack</b>.</li>
+      <li>Masukkan penerima email: ketuk ikon <b>Recipients</b> / <b>Email</b> (atau ikon pensil/tambah), tambahkan <b>teamremuc@gmail.com</b>, lalu simpan.</li>
+      <li>Atur pemicu pengiriman (<b>Auto Start</b>):
+        <ul>
+          <li>Aktifkan <b>Auto Start</b> agar tautan LiveTrack otomatis terkirim ke teamremuc@gmail.com setiap kali tombol Start aktivitas ditekan di jam.</li>
+          <li>Jika Auto Start dimatikan, ketuk <b>Start LiveTrack</b> secara manual di aplikasi sebelum mulai berlari.</li>
+        </ul>
+      </li>
+      <li>Pastikan <b>Extend LiveTrack</b> aktif (opsional) jika tautan ingin tetap bisa dilihat hingga 24 jam setelah aktivitas selesai.</li>
+      <li>Mulai aktivitas (Run / Trail Run) di jam Garmin. Tautan pelacakan langsung akan otomatis masuk ke kotak masuk teamremuc@gmail.com.</li>
+    </ol>
+  </section>
+
+  <section id="howto-coros" role="tabpanel" hidden>
+    <h3>Membuat dan mengirim LiveTrack (Safety Alert) di COROS</h3>
+    <p class="howto-note">Di COROS, pelacakan langsung memakai menu <b>Safety Alerts</b> yang mengirim tautan live tracking ke kontak darurat lewat email.</p>
+    <ol>
+      <li>Buka aplikasi <b>COROS</b> di HP.</li>
+      <li>Masuk ke tab <b>Profile</b> (ikon perisai/profil di kanan bawah).</li>
+      <li>Pilih <b>Settings</b> (ikon roda gigi di pojok kanan atas) &gt; <b>Safety Alerts</b>.</li>
+      <li>Tambahkan kontak penerima: ketuk <b>Add Contact</b> / <b>Emergency Contact</b>, isi nama (misalnya <i>Team Remuc</i>) dan alamat email <b>teamremuc@gmail.com</b>, lalu simpan.</li>
+      <li>Selama berlari, bawa HP dengan aplikasi COROS berjalan di latar belakang (<i>background</i>), izin lokasi <b>Always Allow</b>, dan Bluetooth aktif.</li>
+      <li>Saat memulai aktivitas (Run / Trail Run) di jam COROS, sistem otomatis mengirim email berisi tautan Live Tracking ke teamremuc@gmail.com.</li>
+    </ol>
+  </section>
+
+  <section class="howto-hari-h">
+    <h3>Catatan penting saat hari H</h3>
+    <ul>
+      <li><b>Bawa HP dan koneksi internet stabil.</b> Garmin dan COROS memakai HP sebagai jembatan pengirim data GPS ke server (kecuali seri Garmin tertentu yang punya koneksi LTE bawaan).</li>
+      <li><b>Matikan penghemat baterai untuk aplikasinya.</b> Pastikan Garmin Connect atau COROS tidak dibatasi aktivitas latar belakangnya di pengaturan HP, supaya pembaruan lokasi real-time tidak berhenti di tengah jalan.</li>
+    </ul>
+  </section>
+</dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <!--PARSE-->
 <script>
@@ -1384,6 +1470,32 @@
   });
 
   // ---- Login ----
+  // ---- Panduan LiveTrack Garmin / COROS ----
+  (function () {
+    var dlg = $('howto');
+    if (!dlg) return;
+    function show(which) {
+      ['garmin', 'coros'].forEach(function (k) {
+        $('howto-' + k).hidden = k !== which;
+        $('tab-' + k).setAttribute('aria-selected', k === which ? 'true' : 'false');
+      });
+    }
+    function open(which) {
+      show(which);
+      if (typeof dlg.showModal === 'function') { if (!dlg.open) dlg.showModal(); } else dlg.setAttribute('open', '');
+      dlg.scrollTop = 0;
+    }
+    document.querySelectorAll('.howto-btn').forEach(function (b) { b.addEventListener('click', function () { open(b.getAttribute('data-howto')); }); });
+    document.querySelectorAll('.howto-tabs button').forEach(function (b) { b.addEventListener('click', function () { show(b.getAttribute('data-howto')); }); });
+    $('howto-close').addEventListener('click', function () { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); });
+    dlg.addEventListener('click', function (e) { if (e.target === dlg && dlg.close) dlg.close(); }); // klik di luar lembar = tutup
+    $('howto-copy').addEventListener('click', async function () {
+      var t = $('howto-email').textContent.trim();
+      try { await navigator.clipboard.writeText(t); toast('Email disalin'); }
+      catch (e) { var r = document.createRange(); r.selectNodeContents($('howto-email')); var sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast('Tekan lama untuk menyalin'); }
+    });
+  })();
+
   // PWA tidak punya bilah alamat: ketuk logo 5 kali (jeda antar ketukan maks 2 dtk) membuka halaman login admin.
   (function () {
     var n = 0, tm = null, lg = document.querySelector('.brand .logo');
