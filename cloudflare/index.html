@@ -22,7 +22,7 @@
   :root {
     color-scheme: dark;
     --bg:#1b1c1f; --surface:#26282c; --fg:#e8e9ec; --muted:#9a9ea7; --line:#3a3d43; --line-soft:#31343a;
-    --panel:#202125; --accent:#ff4d52; --accent-fg:#150c0c; --accent-soft:#3d2326;
+    --panel:#202125; --accent:#c80018; --accent-fg:#ffffff; --accent-soft:#3a1d21; --accent-text:#ff6a78; /* --accent = merah merek untuk isian/garis; --accent-text = versi lebih terang agar teks merah tetap terbaca di latar gelap */
     --live:#5fd6a4; --live-soft:#1f3a31; --warn:#f2a65a; --warn-soft:#3a2f23; --bad:#ff8a90; --bad-soft:#412628;
     --shadow:0 1px 2px rgba(0,0,0,.45), 0 4px 14px rgba(0,0,0,.35);
     --r:10px; --r-sm:7px;
@@ -32,7 +32,7 @@
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg);
     font: 15px/1.45 var(--f-body); -webkit-text-size-adjust: 100%; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 
   /* ---- Tata letak: HP = peta di atas + lembar bawah; desktop = panel kiri + peta ---- */
   #app { display: flex; flex-direction: column; height: 100%; }
@@ -66,7 +66,7 @@
   input, button, select, textarea { font: inherit; color: inherit; }
   input:not([type=checkbox]):not([type=color]):not([type=range]), select, textarea {
     background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 9px 11px; min-height: 40px; }
-  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent-text); }
   button { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 13px; min-height: 38px;
     cursor: pointer; font-weight: 500; transition: background .15s, border-color .15s; }
   button:hover { border-color: var(--accent); }
@@ -78,8 +78,9 @@
   input[type=range] { accent-color: var(--accent); }
   label { cursor: pointer; }
 
-  .authbox { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; color: var(--muted); font-size: 13.5px; }
-  .authbox .who { flex: 1; min-width: 0; }
+  .authbox { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; color: var(--muted); font-size: 13.5px; }
+  .authbox .who { flex: 1 1 100%; min-width: 0; }
+  #push-btn.on { color: var(--live); border-color: color-mix(in srgb, var(--live) 55%, var(--line)); }
   .authbox button { min-height: 34px; padding: 5px 12px; font-size: 13.5px; }
   form#login, form#add { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; box-shadow: var(--shadow); }
 
@@ -111,7 +112,7 @@
     border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s; flex: none; }
   details[open]#gpx > summary::after, details[open]#io > summary::after, details[open]#pend > summary::after { transform: rotate(-135deg); }
   details[open] > summary { border-bottom: 1px solid var(--line-soft); margin-bottom: 10px; }
-  details#ev-new > summary { color: var(--accent); }
+  details#ev-new > summary { color: var(--accent-text); }
   details#ev-new { border: 0; padding: 0; margin: 0; background: none; }
   details#ev-new > summary { padding: 6px 0; }
   details#io textarea { width: 100%; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; margin-bottom: 8px; resize: vertical; }
@@ -129,7 +130,7 @@
   .dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 7px; box-shadow: 0 0 0 3px var(--surface); }
   .name { font: 700 19px/1.2 var(--f-num); letter-spacing: .01em; }
   .runner.open .name { text-decoration: none; }
-  .rank { font: 700 19px/1.2 var(--f-num); color: var(--accent); margin-right: 8px; font-variant-numeric: tabular-nums; }
+  .rank { font: 700 19px/1.2 var(--f-num); color: var(--accent-text); margin-right: 8px; font-variant-numeric: tabular-nums; }
   .stats { grid-column: 2 / 3; color: var(--muted); font-size: 13.5px; }
   .runner .stats { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 2px; }
   .runner .stats .m { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -146,7 +147,7 @@
   .badge.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 5px; vertical-align: 1px; animation: livepulse 1.8s ease-in-out infinite; }
   .badge.error, .badge.unsupported { color: var(--bad); border-color: transparent; background: var(--bad-soft); }
   .badge.stale { color: var(--warn); border-color: transparent; background: var(--warn-soft); }
-  .badge.waiting { color: var(--accent); border-color: transparent; background: var(--accent-soft); }
+  .badge.waiting { color: var(--accent-text); border-color: transparent; background: var(--accent-soft); }
   @keyframes livepulse { 50% { opacity: .3; } }
 
   .alert { background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); color: var(--warn);
@@ -167,12 +168,12 @@
   .detail h4 { margin: 12px 0 4px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
   .detail pre { margin: 0; max-height: 170px; overflow: auto; font: 11.5px/1.35 ui-monospace, Menlo, Consolas, monospace;
     background: var(--panel); padding: 8px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; }
-  .detail a { color: var(--accent); font-weight: 500; }
+  .detail a { color: var(--accent-text); font-weight: 500; }
 
   .route { display: grid; grid-template-columns: 14px 1fr auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); align-items: center; }
   .route:last-child { border-bottom: 0; }
   .route .rname { cursor: pointer; font-weight: 600; }
-  .route .tag { font-size: 12px; color: var(--accent); }
+  .route .tag { font-size: 12px; color: var(--accent-text); }
 
   /* ---- Peta ---- */
   #toggle { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); z-index: 1200; box-shadow: var(--shadow); min-height: 36px; padding: 6px 13px;
@@ -189,15 +190,15 @@
   .leaflet-container { background: #2a2c30; }
   .leaflet-tile-pane { filter: grayscale(.9) brightness(.82) contrast(1.08); } /* peta ikut nuansa graphite; penanda pelari tetap berwarna */
   .leaflet-control-attribution { background: rgba(32,33,37,.8) !important; color: var(--muted) !important; }
-  .leaflet-control-attribution a { color: var(--accent) !important; }
+  .leaflet-control-attribution a { color: var(--accent-text) !important; }
   .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--surface); color: var(--fg); }
   .locbtn { width: 40px; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center;
     background: var(--surface); color: var(--muted); border: 0; border-radius: var(--r-sm); box-shadow: var(--shadow); }
-  .locbtn.busy { color: var(--accent); animation: locpulse 1s infinite; }
-  .locbtn.active { color: var(--accent); }
+  .locbtn.busy { color: var(--accent-text); animation: locpulse 1s infinite; }
+  .locbtn.active { color: var(--accent-text); }
   @keyframes locpulse { 50% { opacity: .35; } }
   .leaflet-bottom.leaflet-right .leaflet-control.locwrap { margin-bottom: 22px; margin-right: 10px; }
-  .me { width: 18px; height: 18px; border-radius: 50%; background: #f1f2f4; border: 3px solid #ff4d52; box-shadow: 0 0 0 3px rgba(255,77,82,.3), 0 1px 4px rgba(0,0,0,.5); }
+  .me { width: 18px; height: 18px; border-radius: 50%; background: #f1f2f4; border: 3px solid #c80018; box-shadow: 0 0 0 3px rgba(200,0,24,.35), 0 1px 4px rgba(0,0,0,.5); }
 
   .ordwrap { text-align: right; max-width: 250px; }
   .leaflet-top.leaflet-right .ordwrap { margin-top: 54px; margin-right: 10px; }
@@ -227,6 +228,8 @@
     </header>
     <div class="authbox" id="authbox" hidden>
       <span class="who" id="who">Tamu (hanya melihat)</span>
+      <button id="push-btn" type="button" hidden title="Notifikasi di perangkat ini: event dimulai/berakhir, pelari diterima/ditolak. Hanya untuk admin yang sedang login. Di iPhone, aplikasi harus dipasang ke Layar Utama dulu.">🔔 Aktifkan notifikasi</button>
+      <button id="push-test" type="button" hidden>Tes</button>
       <button id="logout" type="button" hidden>Keluar</button>
     </div>
     <form id="login" hidden autocomplete="on">
@@ -1074,6 +1077,7 @@
   function updateAuthUI() {
     $('who').textContent = isAdmin ? 'Mode admin' : 'Tamu (hanya melihat)';
     $('logout').hidden = !isAdmin;
+    pushUI();
     $('authbox').hidden = !isAdmin;            // tamu tidak melihat apa pun soal login
     $('login').hidden = !(ON_ADMIN_PATH && !isAdmin); // form login hanya terbuka di /admin atau /login
     if (ON_ADMIN_PATH && isAdmin && adminLoaded) location.replace('/');
@@ -1380,7 +1384,62 @@
   });
 
   // ---- Login ----
-  $('logout').addEventListener('click', function () { logout(); loadConfig(); });
+  // PWA tidak punya bilah alamat: ketuk logo 5 kali (jeda antar ketukan maks 2 dtk) membuka halaman login admin.
+  (function () {
+    var n = 0, tm = null, lg = document.querySelector('.brand .logo');
+    if (!lg) return;
+    lg.addEventListener('click', function () {
+      if (isAdmin || ON_ADMIN_PATH) return;
+      n++; clearTimeout(tm); tm = setTimeout(function () { n = 0; }, 2000);
+      if (n >= 5) { n = 0; location.href = '/admin'; }
+    });
+  })();
+
+  // ---- Notifikasi push (khusus admin) ----
+  var PUSH_OK = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window, pushRenewAt = 0;
+  function u8FromB64u(t) { t = t.replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; var r = atob(t), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
+  async function pushSub() { try { var reg = await navigator.serviceWorker.getRegistration(); return reg ? await reg.pushManager.getSubscription() : null; } catch (e) { return null; } }
+  async function pushUI() {
+    var b = $('push-btn'), t = $('push-test');
+    var show = PUSH_OK && isAdmin;
+    b.hidden = !show; t.hidden = true;
+    if (!show) return;
+    if (Notification.permission === 'denied') { b.textContent = '🔔 Notifikasi diblokir'; b.classList.remove('on'); b.title = 'Izinkan notifikasi untuk situs ini di pengaturan browser, lalu muat ulang.'; return; }
+    var sub = await pushSub();
+    b.classList.toggle('on', !!sub);
+    b.textContent = sub ? '🔔 Notifikasi aktif' : '🔔 Aktifkan notifikasi';
+    t.hidden = !sub;
+    if (sub && Date.now() - pushRenewAt > 6 * 3600 * 1000) { // perpanjang selama admin masih login (langganan kedaluwarsa 24 jam tanpa kunjungan admin)
+      pushRenewAt = Date.now();
+      try { await api('/api/admin', { op: 'pushSubscribe', sub: sub.toJSON() }); } catch (e) { /* sesi habis: tidak diperpanjang */ }
+    }
+  }
+  async function pushOff() {
+    var sub = await pushSub();
+    if (!sub) return;
+    try { await api('/api/admin', { op: 'pushUnsubscribe', endpoint: sub.endpoint }); } catch (e) { /* abaikan */ }
+    try { await sub.unsubscribe(); } catch (e) { /* abaikan */ }
+  }
+  $('push-btn').addEventListener('click', async function () {
+    try {
+      if (await pushSub()) { await pushOff(); toast('Notifikasi dimatikan di perangkat ini'); }
+      else {
+        var perm = await Notification.requestPermission();
+        if (perm !== 'granted') { toast('Izin notifikasi tidak diberikan'); pushUI(); return; }
+        var k = await api('/api/admin', { op: 'pushKey' });
+        var reg = await navigator.serviceWorker.ready;
+        var sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8FromB64u(k.key) });
+        await api('/api/admin', { op: 'pushSubscribe', sub: sub.toJSON() });
+        pushRenewAt = Date.now();
+        toast('Notifikasi aktif di perangkat ini');
+      }
+    } catch (e) { toast('Notifikasi gagal: ' + e.message); }
+    pushUI();
+  });
+  $('push-test').addEventListener('click', async function () {
+    try { await api('/api/admin', { op: 'pushTest' }); toast('Tes dikirim'); } catch (e) { toast(e.message); }
+  });
+  $('logout').addEventListener('click', async function () { await pushOff(); logout(); loadConfig(); }); // keluar = perangkat ini berhenti menerima notifikasi
   $('login').addEventListener('submit', async function (ev) {
     ev.preventDefault();
     try {
@@ -1556,7 +1615,7 @@
     if (!locMarker) {
       locMarker = L.marker(locLL, { interactive: false, keyboard: false, zIndexOffset: -500,
         icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(map);
-      locCircle = L.circle(locLL, { radius: acc, color: '#ff4d52', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(map);
+      locCircle = L.circle(locLL, { radius: acc, color: '#c80018', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(map);
     } else {
       locMarker.setLatLng(locLL); locCircle.setLatLng(locLL); locCircle.setRadius(acc);
     }

@@ -17,12 +17,26 @@ const PWA_MANIFEST = JSON.stringify({
     { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
     { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
   ],
+  // Tekan lama ikon aplikasi (Android): pintasan ke halaman login admin, karena PWA tidak punya bilah alamat.
+  shortcuts: [{ name: 'Login admin', short_name: 'Admin', description: 'Buka halaman login admin', url: '/admin', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] }],
 });
 // Service worker: HANYA cangkang halaman (/ dan ikon) yang di-cache, network-first. Semua /api/* dan domain lain
 // (peta, Leaflet, font) tidak disentuh, jadi data pelari selalu langsung dari server dan tidak menambah permintaan.
 const PWA_SW = `const C='ltm-shell-v1';
 self.addEventListener('install',function(e){self.skipWaiting();});
 self.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==C;}).map(function(k){return caches.delete(k);}));}).then(function(){return self.clients.claim();}));});
+self.addEventListener('push',function(e){
+  var d={};try{d=e.data.json();}catch(x){}
+  e.waitUntil(self.registration.showNotification(d.title||'Live Track Map',{body:d.body||'',icon:'/icons/icon-192.png',tag:d.tag||undefined,data:{url:d.url||'/'}}));
+});
+self.addEventListener('notificationclick',function(e){
+  e.notification.close();
+  var url=(e.notification.data&&e.notification.data.url)||'/';
+  e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(function(cs){
+    for(var i=0;i<cs.length;i++){if('focus' in cs[i]) return cs[i].focus();}
+    return self.clients.openWindow(url);
+  }));
+});
 self.addEventListener('fetch',function(e){
   var r=e.request,u=new URL(r.url);
   if(r.method!=='GET'||u.origin!==self.location.origin||u.pathname.indexOf('/api/')===0||u.pathname==='/sw.js') return;
@@ -35,6 +49,40 @@ self.addEventListener('fetch',function(e){
   }).catch(function(){return caches.match(key).then(function(m){return m||new Response('Offline. Sambungkan internet untuk melihat posisi pelari.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});});}));
 });`;
 const b64bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+
+// ---- Web Push (VAPID RFC 8292 + enkripsi aes128gcm RFC 8291) dengan WebCrypto; tanpa pustaka ----
+const b64uEnc = (buf) => { const a = new Uint8Array(buf); let t = ''; for (let i = 0; i < a.length; i++) t += String.fromCharCode(a[i]); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const b64uDec = (str) => { let t = String(str).replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; return Uint8Array.from(atob(t), (c) => c.charCodeAt(0)); };
+const catBytes = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+async function hkdf(salt, ikm, info, len) {
+  const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, len * 8));
+}
+async function pushEncrypt(sub, payload) { // sub: {p256dh, auth} base64url
+  const te = new TextEncoder();
+  const uaPub = b64uDec(sub.p256dh), auth = b64uDec(sub.auth);
+  const eph = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey('raw', eph.publicKey));
+  const uaKey = await crypto.subtle.importKey('raw', uaPub, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const secret = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, eph.privateKey, 256));
+  const prk = await hkdf(auth, secret, catBytes(te.encode('WebPush: info\0'), uaPub, asPub), 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, prk, te.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hkdf(salt, prk, te.encode('Content-Encoding: nonce\0'), 12);
+  const key = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, catBytes(te.encode(payload), new Uint8Array([2]))));
+  const hdr = new Uint8Array(21); hdr.set(salt, 0); new DataView(hdr.buffer).setUint32(16, 4096); hdr[20] = 65;
+  return catBytes(hdr, asPub, ct);
+}
+async function vapidAuth(vk, endpoint, subject) {
+  const te = new TextEncoder();
+  const head = b64uEnc(te.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const body = b64uEnc(te.encode(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: subject })));
+  const key = await crypto.subtle.importKey('jwk', vk.jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, te.encode(head + '.' + body)));
+  return 'vapid t=' + head + '.' + body + '.' + b64uEnc(sig) + ', k=' + vk.pub;
+}
+const PUSH_OPS = ['pushKey', 'pushSubscribe', 'pushUnsubscribe', 'pushTest']; // khusus admin; tidak menaikkan versi config
 
 const ALLOWED_HOST = /(^|\.)(garmin\.com|coros\.com)$/i;
 const MAX_SUBREQ = 48;
@@ -637,6 +685,44 @@ export class Store {
     }
   }
 
+  // Kunci VAPID dibuat sekali dan disimpan di Durable Object (tanpa secret yang perlu diatur manual).
+  async vapidKeys() {
+    let v = await this.s.get('vapid');
+    if (!v) {
+      const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+      v = { pub: b64uEnc(await crypto.subtle.exportKey('raw', kp.publicKey)), jwk: await crypto.subtle.exportKey('jwk', kp.privateKey) };
+      await this.s.put('vapid', v);
+    }
+    return v;
+  }
+  // Notifikasi push HANYA ke perangkat yang didaftarkan saat login admin dan belum kedaluwarsa (24 jam sejak login/kunjungan admin terakhir).
+  // Tidak pernah melempar galat: kegagalan push tidak boleh mengganggu alur utama.
+  async notify(title, body, tag) {
+    try {
+      const now = Date.now();
+      const all = (await this.s.get('pushsubs')) || [];
+      const subs = all.filter((x) => x.exp > now);
+      if (!subs.length) { if (all.length) await this.s.put('pushsubs', []); return; }
+      const vk = await this.vapidKeys();
+      const subject = (await this.s.get('pushorigin')) || 'https://example.com';
+      const payload = JSON.stringify({ title: String(title).slice(0, 80), body: String(body).slice(0, 160), tag: tag || undefined, url: '/' });
+      const dead = [];
+      await Promise.all(subs.map(async (sb) => {
+        try {
+          const r = await fetch(sb.endpoint, {
+            method: 'POST',
+            headers: { 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '3600', Urgency: 'high', Authorization: await vapidAuth(vk, sb.endpoint, subject) },
+            body: await pushEncrypt(sb, payload),
+            signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined,
+          });
+          if (r.status === 404 || r.status === 410) dead.push(sb.endpoint);
+          else if (!r.ok) console.log('[push] ' + r.status + ' ' + new URL(sb.endpoint).host);
+        } catch (e) { console.log('[push] gagal: ' + String((e && e.message) || e)); }
+      }));
+      if (dead.length || subs.length !== all.length) await this.s.put('pushsubs', subs.filter((x) => !dead.includes(x.endpoint)));
+    } catch (e) { console.log('[push] ' + String((e && e.message) || e)); }
+  }
+
   // Log antrean: ke console (Workers Logs / wrangler tail) dan ke penyimpanan ('qlog', terbaru di depan) untuk panel admin.
   // kind: masuk | duplikat | terima | tolak | auto | tunda | pangkas
   async qlog(kind, msg, extra) {
@@ -687,6 +773,7 @@ export class Store {
         runners.push(nr);
         if (p.messageId) handled.push(p.messageId);
         n++; changed = true;
+        await this.notify('Pelari diterima', p.name + ' masuk ke ' + target.name + ' (otomatis)', 'rn-ok-' + nr.id);
         await this.qlog('auto', 'DITERIMA otomatis ke event "' + target.name + '": "' + p.name + '" (' + (p.platform || '?') + (hasRoute ? ', lokasi akan dicek ke rute GPX' : ', tanpa cek GPX') + ')');
       } else {
         if (p.why !== why) { p.why = why; changed = true; if (!blocked) await this.qlog('tunda', 'MENUNGGU admin: "' + p.name + '" - ' + why); }
@@ -774,7 +861,7 @@ export class Store {
       if (!x || !x.last) continue;
       const dm = distToRoute(segs, x.last[1], x.last[2]);
       if (dm <= ACCEPT_M) { delete r.chk; changed = true; await this.qlog('auto', 'Lokasi OK: "' + r.name + '" ' + Math.round(dm) + ' m dari rute, dipertahankan (event "' + ev.name + '")'); }
-      else { runners.splice(i, 1); delete live.runners[r.id]; await this.dropRunner(ev, r.id); changed = true; await this.qlog('tolak', 'DIHAPUS otomatis: "' + r.name + '" ' + Math.round(dm) + ' m dari rute GPX (batas ' + ACCEPT_M + ' m, event "' + ev.name + '")'); }
+      else { runners.splice(i, 1); delete live.runners[r.id]; await this.dropRunner(ev, r.id); changed = true; await this.notify('Pelari ditolak', r.name + ' di luar rute (' + Math.round(dm) + ' m), dihapus otomatis', 'rn-drop-' + r.id); await this.qlog('tolak', 'DIHAPUS otomatis: "' + r.name + '" ' + Math.round(dm) + ' m dari rute GPX (batas ' + ACCEPT_M + ' m, event "' + ev.name + '")'); }
     }
     if (changed) await s.put('runners', runners);
   }
@@ -836,6 +923,7 @@ export class Store {
     if (!events.some((e) => e.id === ev.id)) events.unshift({ id: ev.id, name: ev.name, startedAt: ev.startedAt, endedAt: ev.endedAt, n: ev.runners.length });
     await s.put('events', events);
     await this.qlog('event', 'Event "' + ev.name + '" selesai & diarsipkan (' + ev.runners.length + ' pelari)');
+    await this.notify('Event berakhir', ev.name + ' selesai dengan ' + ev.runners.length + ' pelari', 'ev-end-' + ev.id);
     await this.rearm();
   }
 
@@ -926,6 +1014,7 @@ export class Store {
         ev.status = 'running'; ev.startedAt = now; started = true;
         await this.putLive(ev.id, { runners: {} });
         await this.qlog('event', 'Event terjadwal "' + ev.name + '" dimulai; script Google email menyala otomatis');
+        await this.notify('Event dimulai', ev.name + ' sedang berjalan', 'ev-start-' + ev.id);
       }
     }
     if (started) { await s.put('evs', evs); await this.autoApprove(); }
@@ -1038,6 +1127,7 @@ export class Store {
         await s.put('evs', evs);
         await this.putLive(id, { runners: {} });
         await this.qlog('event', 'Event "' + name + '" dimulai (' + evs.filter((e) => e.status === 'running').length + ' event berjalan)');
+        await this.notify('Event dimulai', name + ' sedang berjalan', 'ev-start-' + id);
         await this.autoApprove(); // event live: antrean yang menunggu langsung diproses
         await s.setAlarm(now + 500);
         return out({ ok: true, id });
@@ -1068,8 +1158,30 @@ export class Store {
         if (startNow) { ev.status = 'running'; ev.startedAt = now; delete ev.startAt; await this.putLive(ev.id, { runners: {} }); }
         await s.put('evs', evs);
         await this.qlog('event', 'Event "' + ev.name + '" diubah' + (startNow ? ' dan dimulai sekarang' : ''));
+        if (startNow) await this.notify('Event dimulai', ev.name + ' sedang berjalan', 'ev-start-' + ev.id);
         if (startNow) { await this.autoApprove(); await s.setAlarm(now + 500); } else await this.rearm();
         return out({ ok: true, id: ev.id, started: startNow });
+      }
+      case 'pushKey': return out({ key: (await this.vapidKeys()).pub });
+      case 'pushSubscribe': {
+        const sb = b.sub || {}, k = sb.keys || {};
+        let okKey = false;
+        try { okKey = b64uDec(k.p256dh).length === 65 && b64uDec(k.auth).length >= 16; } catch (e) { okKey = false; }
+        if (!/^https:\/\//.test(String(sb.endpoint || '')) || String(sb.endpoint).length > 700 || !okKey) return bad('Langganan notifikasi tidak valid');
+        const now = Date.now();
+        const subs = ((await s.get('pushsubs')) || []).filter((x) => x.endpoint !== sb.endpoint && x.exp > now);
+        subs.push({ endpoint: String(sb.endpoint), p256dh: k.p256dh, auth: k.auth, exp: now + 24 * 3600 * 1000, at: now });
+        await s.put('pushsubs', subs.slice(-20));
+        if (b._origin) await s.put('pushorigin', String(b._origin));
+        return out({ ok: true, n: subs.length });
+      }
+      case 'pushUnsubscribe': {
+        await s.put('pushsubs', ((await s.get('pushsubs')) || []).filter((x) => x.endpoint !== String(b.endpoint || '')));
+        return out({ ok: true });
+      }
+      case 'pushTest': {
+        await this.notify('Tes notifikasi', 'Notifikasi Live Track Map aktif di perangkat admin ini.', 'test');
+        return out({ ok: true });
       }
       case 'loginCheck': {
         const g = (await s.get('lg:' + String(b.ip))) || { n: 0, until: 0 }, now = Date.now();
@@ -1223,6 +1335,7 @@ export class Store {
           await s.put('runners', runners);
           await s.put('pending', pending);
           const te = evs.find((e) => e.id === t.eventId);
+          await this.notify('Pelari diterima', t.name + ': link diganti' + (te ? ' di ' + te.name : ''), 'rn-ok-' + t.id);
           await this.qlog('terima', 'DITERIMA admin (ganti link) di event "' + (te ? te.name : '-') + '": "' + t.name + '"');
           return out({ ok: true, replaced: t.name });
         }
@@ -1238,6 +1351,7 @@ export class Store {
           await this.putLive(nev.id, { runners: {} });
           for (const r of runners) if (!r.eventId) r.eventId = nev.id; // pelari lama tanpa event ikut event baru
           await this.qlog('event', 'Event "' + nn + '" dibuat dari antrean dan langsung dimulai');
+          await this.notify('Event dimulai', nn + ' sedang berjalan', 'ev-start-' + nev.id);
           pe = { ev: nev }; created = true;
         } else pe = pickEv(b.eventId, true); // otomatis hanya bila tepat satu event aktif
         if (pe.err) return bad(pe.err);
@@ -1249,6 +1363,7 @@ export class Store {
         await this.markHandled(p);
         await s.put('runners', runners);
         await s.put('pending', pending);
+        await this.notify('Pelari diterima', cleanName(b.name, p.name) + ' masuk ke ' + pe.ev.name, 'rn-ok-' + p.id);
         await this.qlog('terima', 'DITERIMA admin ke event "' + pe.ev.name + '"' + (created ? ' (baru)' : '') + ': "' + cleanName(b.name, p.name) + '" (' + (p.platform || '?') + ')');
         if (created) await s.setAlarm(Date.now() + 500); // mulai polling event baru
         return out({ ok: true, eventId: eid });
@@ -1261,6 +1376,7 @@ export class Store {
         await s.put('rejected', rejected.slice(-300));
         await this.markHandled(p);
         await s.put('pending', pending.filter((x) => x.id !== b.id));
+        await this.notify('Pelari ditolak', p.name + ' ditolak admin', 'rn-no-' + p.id);
         await this.qlog('tolak', 'DITOLAK admin: "' + p.name + '" (' + (p.platform || '?') + ', ' + (p.email || 'email ?') + ')');
         return out({ ok: true });
       }
@@ -1442,6 +1558,7 @@ export default {
       if (u.pathname === '/api/admin' && request.method === 'POST') {
         if (!(await isAdmin(request, env))) return fail('Perlu login admin', 401);
         const b = await request.json();
+        if (PUSH_OPS.includes(b.op)) { b._origin = u.origin; return jsonRes(await storeCall(env, b)); }
         if (!ADMIN_OPS.includes(b.op)) return fail('Operasi tidak dikenal');
         const r = await storeCall(env, b);
         STATE = null; MEMO.clear();
