@@ -295,6 +295,8 @@ function guessName(subject, fromName, email) {
 // ---------------- Pengumpul data di server ----------------
 const FLUSH_AT = 40;          // titik baru ditampung di baris 'live' sampai sebanyak ini, baru ditulis ke penyimpanan (hemat penulisan)
 const CHUNK_MAX = 500;        // titik per baris penyimpanan jejak
+const SAVE_IDLE_MS = 30000;   // tanpa perubahan, baris 'live' ditulis paling sering tiap ini
+const COROS_QUERY_MS = 30000; // web COROS memanggil 'query' tiap ±30 dtk; file terbuka cukup diunduh ulang di antaranya
 const COROS_FAST = 5;          // detik: interval khusus pelari COROS bila admin mengaktifkan
 const PER_TICK = 40;          // maks pelari per putaran (batas 50 subrequest)
 const POOL = 6;               // unduhan paralel (batas 6 koneksi keluar)
@@ -385,6 +387,8 @@ async function pool(tasks, n) {
   }));
 }
 const newRs = () => ({ status: 'waiting', message: '', tail: [], cum: 0, count: 0, begin: '', noBegin: false, zero: 0, nextAt: 0, fetchedAt: 0, lastT: 0, last: null, cn: 0, cl: 0 });
+// Tanda tangan isi baris 'live' tanpa bagian yang berubah tiap putaran (fetchedAt, cQAt, updatedAt, savedAt).
+const liveSig = (live) => JSON.stringify(live.runners, (k, v) => (k === 'fetchedAt' || k === 'cQAt') ? undefined : v);
 const kmOf = (x) => ((x.last && x.last[6] > 0 ? x.last[6] : x.cum) / 1000);
 const pubEvent = (ev) => ev ? { id: ev.id, name: ev.name, status: ev.status, startedAt: ev.startedAt || null, startAt: ev.startAt || null, endAt: ev.endAt || null, endedAt: ev.endedAt || null } : null;
 function lastObj(a) { return a ? { t: a[0], lat: a[1], lon: a[2], alt: a[3], hr: a[4], speed: a[5], dist: a[6] } : null; }
@@ -396,8 +400,73 @@ function thin(arr, max) {
   return out;
 }
 
+// Tambah satu titik baru ke status pelari + hitung statistik pace SENDIRI dari waktu & jarak titik (COROS tidak mengirim kecepatan,
+// Garmin kadang kosong). Jarak = jarak perangkat bila ada (seperti kmOf), kalau tidak jarak haversine; selalu naik monoton.
+// Pace rata-rata memakai waktu bergerak (selang <= 120 dtk dan >= 0,5 m/s); lap = tiap 1 km (waktu lewat diinterpolasi).
+function addPoint(x, p) {
+  const prev = x.last, pT = x.lastT;
+  if (prev) x.cum += hav(prev[1], prev[2], p.lat, p.lon);
+  x.last = [p.t, +p.lat.toFixed(6), +p.lon.toFixed(6), p.alt, p.hr, p.speed, p.dist];
+  x.tail.push(x.last);
+  x.lastT = p.t;
+  const d = Math.max(x.pd || 0, p.dist > 0 ? p.dist : x.cum);
+  if (x.t0 === undefined) { // titik pertama (atau baris lama sebelum fitur ini): statistik mulai dari sini
+    x.t0 = p.t; x.pd = d; x.mov = 0; x.laps = []; x.lapT = p.t; x.lapN = Math.floor(d / 1000); x.win = [[p.t, d]];
+    return;
+  }
+  const dt = (p.t - pT) / 1000, ds = d - x.pd;
+  if (dt > 0 && dt <= 120 && ds / dt >= 0.5) x.mov += dt;
+  while (d >= (x.lapN + 1) * 1000 && ds > 0) {
+    const target = (x.lapN + 1) * 1000;
+    const tc = pT + ((target - x.pd) / ds) * (p.t - pT);
+    x.laps.push(Math.round((tc - x.lapT) / 1000));
+    x.lapT = tc; x.lapN++;
+  }
+  if (x.laps.length > 120) x.laps = x.laps.slice(-120);
+  x.win.push([p.t, d]); if (x.win.length > 12) x.win.shift();
+  x.pd = d;
+}
+// Ringkasan pace untuk penonton (detik per km): avg = rata-rata (waktu bergerak), cur = ±1 menit terakhir, lapLast/lapNow = lap 1 km terakhir / yang berjalan.
+function paceOf(x) {
+  if (x.t0 === undefined || !x.last) return null;
+  const o = { lapN: x.lapN, laps: (x.laps || []).slice(-8) };
+  const km = x.pd / 1000;
+  if (km >= 0.1 && x.mov > 30) o.avg = Math.round(x.mov / km);
+  if (o.laps.length) o.lapLast = o.laps[o.laps.length - 1];
+  const ld = x.pd - x.lapN * 1000;
+  if (ld >= 100) o.lapNow = Math.round((x.last[0] - x.lapT) / ld);
+  const w = x.win || [];
+  if (w.length >= 2) {
+    const a = w.find((q) => w[w.length - 1][0] - q[0] <= 90000) || w[0], b = w[w.length - 1];
+    const sp = b[0] > a[0] ? ((b[1] - a[1]) * 1000) / (b[0] - a[0]) : 0;
+    if (b[0] - a[0] >= 15000 && sp >= 0.5) o.cur = Math.round(1000 / sp);
+  }
+  return o;
+}
+
 export class Store {
-  constructor(state) { this.s = state.storage; }
+  constructor(state) { this.s = state.storage; this.mem = new Map(); this.sigs = new Map(); }
+
+  // Baris 'live:<event>' disimpan juga di memori instance: fetchedAt/updatedAt tetap benar untuk penonton walau penulisan ke
+  // penyimpanan dihemat (lihat saveLive). Semua akses ke baris ini HARUS lewat getLive/putLive/dropLive supaya memori tidak basi.
+  async getLive(eid) {
+    if (this.mem.has(eid)) return this.mem.get(eid);
+    const live = await this.s.get('live:' + eid);
+    if (!live) return { runners: {} }; // belum ada: jangan simpan di memori (event arsip/tidak dikenal)
+    this.mem.set(eid, live); this.sigs.set(eid, liveSig(live));
+    return live;
+  }
+  async putLive(eid, live) { // tulis paksa
+    this.mem.set(eid, live); this.sigs.set(eid, liveSig(live));
+    live.savedAt = Date.now();
+    await this.s.put('live:' + eid, live);
+  }
+  // Tulis hanya bila ada perubahan berarti (titik baru, status, selesai, dll.); selain itu cukup tiap SAVE_IDLE_MS untuk fetchedAt/updatedAt.
+  async saveLive(eid, live) {
+    const sg = liveSig(live);
+    if (sg !== this.sigs.get(eid) || Date.now() - (live.savedAt || 0) >= SAVE_IDLE_MS) await this.putLive(eid, live);
+  }
+  async dropLive(eid) { this.mem.delete(eid); this.sigs.delete(eid); await this.s.delete('live:' + eid); }
 
   async flush(eid, id, x) {
     if (!x.tail.length) return;
@@ -451,12 +520,7 @@ export class Store {
       x.zero = 0;
     } else if (begin) x.zero++;
     else if (verify) x.zero = 0;
-    for (const p of fresh) {
-      if (x.last) x.cum += hav(x.last[1], x.last[2], p.lat, p.lon);
-      x.last = [p.t, +p.lat.toFixed(6), +p.lon.toFixed(6), p.alt, p.hr, p.speed, p.dist];
-      x.tail.push(x.last);
-      x.lastT = p.t;
-    }
+    for (const p of fresh) addPoint(x, p);
     x.count += fresh.length;
     if (pts.length) { const lt = pts[pts.length - 1].traw; if (lt !== undefined && lt !== null) x.begin = String(lt); }
     if (x.count) { x.status = 'live'; x.message = ''; }
@@ -471,18 +535,26 @@ export class Store {
     let pts = [];
     try {
       if (!x.cShare) x.cShare = await corosShare(run.url, ctx);
-      let d;
-      try { d = await corosQuery(x.cShare, ctx); } catch (e) { if (!e.ended) x.cShare = null; throw e; } // id/key mungkin kedaluwarsa: ambil ulang dari link pendek
-      x.cMeta = { name: d.name || '', sos: d.sosStatus, upd: d.updateTimestamp, exp: d.expired };
-      if (d.expired) { x.status = 'ended'; x.message = 'Sesi COROS berakhir'; await this.flush(eid, run.id, x); return; }
+      let d, all;
+      // Web COROS memanggil 'query' tiap ±30 dtk dan hanya mengunduh ulang file terbuka di antaranya. Ditiru di sini: bila query terakhir
+      // < 30 dtk dan file terbuka diketahui, lewati query (hemat 1 subrequest per pelari per putaran). Query penuh tetap dilakukan
+      // bila ada error (cQAt direset) agar chunk baru/URL baru ketahuan.
+      if (x.cQAt && x.cOpen && now - x.cQAt < COROS_QUERY_MS && now >= x.cQAt) {
+        all = [{ url: x.cOpen }];
+      } else {
+        try { d = await corosQuery(x.cShare, ctx); } catch (e) { if (!e.ended) x.cShare = null; throw e; } // id/key mungkin kedaluwarsa: ambil ulang dari link pendek
+        x.cMeta = { name: d.name || '', sos: d.sosStatus, upd: d.updateTimestamp, exp: d.expired };
+        if (d.expired) { x.status = 'ended'; x.message = 'Sesi COROS berakhir'; await this.flush(eid, run.id, x); return; }
+        all = corosFiles(d);
+        x.cQAt = now; x.cOpen = all.length ? all[all.length - 1].url : '';
+      }
       const seen = new Set(x.cSeen || []);
       // File chunk TERBARU masih "terbuka": COROS terus menambah isinya (web COROS mengunduh ulang tiap ±5 dtk, ukurannya naik).
       // Jadi file terbaru dibaca ulang tiap putaran; titik lama disaring lewat lastT. File ditandai selesai (seen) hanya bila
       // diunduh saat sudah ada file yang lebih baru.
-      const all = corosFiles(d);
       const openKey = all.length ? fileKey(all[all.length - 1].url) : '';
       let list = all.filter((f) => !seen.has(fileKey(f.url)));
-      if (!all.length && d.mergeFileUrl && d.mergeFileSize > 120 && !seen.has(fileKey(d.mergeFileUrl))) list = [{ url: d.mergeFileUrl }];
+      if (!all.length && d && d.mergeFileUrl && d.mergeFileSize > 120 && !seen.has(fileKey(d.mergeFileUrl))) list = [{ url: d.mergeFileUrl }];
       let unknown = '';
       for (const f of list.slice(0, COROS_MAX_FILES)) {
         const buf = await corosFileBytes(f.url, ctx);
@@ -497,20 +569,16 @@ export class Store {
       if (pts.some((p) => !p.t)) { // tanpa cap waktu: pakai waktu pembaruan terakhir dari COROS
         const q = pts[pts.length - 1];
         const moved = !x.last || x.last[1] !== q.lat || x.last[2] !== q.lon;
-        pts = moved ? [Object.assign({}, q, { t: (d.updateTimestamp ? d.updateTimestamp * 1000 : now), traw: undefined })] : [];
+        pts = moved ? [Object.assign({}, q, { t: ((d && d.updateTimestamp) ? d.updateTimestamp * 1000 : now), traw: undefined })] : [];
       }
     } catch (e) {
       if (e && e.ended) { x.status = 'ended'; x.message = String(e.message); await this.flush(eid, run.id, x); return; }
+      x.cQAt = 0; // error (mis. URL file kedaluwarsa): putaran berikutnya query penuh
       x.status = 'error'; x.message = String((e && e.message) || e); return;
     }
     pts.sort((a, b) => a.t - b.t);
     const fresh = pts.filter((p, i) => p.t > x.lastT && (i === 0 || p.t !== pts[i - 1].t));
-    for (const p of fresh) {
-      if (x.last) x.cum += hav(x.last[1], x.last[2], p.lat, p.lon);
-      x.last = [p.t, +p.lat.toFixed(6), +p.lon.toFixed(6), p.alt, p.hr, p.speed, p.dist];
-      x.tail.push(x.last);
-      x.lastT = p.t;
-    }
+    for (const p of fresh) addPoint(x, p);
     x.count += fresh.length;
     if (x.count) { x.status = 'live'; x.message = ''; if (!/belum dikenali/.test(x.note || '')) x.note = x.note || ''; else if (fresh.length) x.note = ''; }
     else if (x.note && /belum dikenali/.test(x.note)) { x.status = 'unsupported'; x.message = 'Format data COROS belum dikenali (admin: buka /api/debug?url=…).'; }
@@ -522,12 +590,12 @@ export class Store {
   async resetLive(rid, eid) {
     const s = this.s;
     if (!eid) return;
-    const live = await s.get('live:' + eid);
+    const live = await this.getLive(eid);
     if (live && live.runners[rid]) {
       await this.flush(eid, rid, live.runners[rid]);
       const nx = newRs(); nx.cn = (live.runners[rid].cn || 0) + 1;
       live.runners[rid] = nx;
-      await s.put('live:' + eid, live);
+      await this.putLive(eid, live);
     }
   }
 
@@ -539,6 +607,7 @@ export class Store {
       const l = (await this.s.get('qlog')) || [];
       l.unshift({ t: Date.now(), k: kind, m: String(msg).slice(0, 200) });
       await this.s.put('qlog', l.slice(0, QLOG_MAX));
+      await this.bumpCfg();
     } catch (e) { console.log('[antrean] gagal menulis log: ' + String((e && e.message) || e)); }
   }
 
@@ -645,8 +714,8 @@ export class Store {
   async dropRunner(ev, id) {
     const s = this.s;
     for (const k of (await s.list({ prefix: 'trk:' + ev.id + ':' + id + ':' })).keys()) await s.delete(k);
-    const live = await s.get('live:' + ev.id);
-    if (live && live.runners[id]) { delete live.runners[id]; await s.put('live:' + ev.id, live); }
+    const live = await this.getLive(ev.id);
+    if (live && live.runners[id]) { delete live.runners[id]; await this.putLive(ev.id, live); }
   }
 
   // Pelari hasil terima-otomatis (milik event ini): setelah titik pertamanya ada, cek jaraknya ke rute GPX event.
@@ -681,7 +750,7 @@ export class Store {
     const gateMs = cfg.corosFast ? Math.max(0, (cfg.interval || 30) * 1000 - 1500) : 0;
     const lives = {}, cand = [];
     for (const ev of running) {
-      const live = (await s.get('live:' + ev.id)) || { runners: {} };
+      const live = await this.getLive(ev.id);
       lives[ev.id] = live;
       for (const r of runners.filter((q) => q.eventId === ev.id)) {
         const x = live.runners[r.id] || (live.runners[r.id] = newRs());
@@ -699,7 +768,7 @@ export class Store {
       try { await this.checkOff(ev, due.filter((d) => d[0].id === ev.id).map((d) => [d[1], d[2]])); } catch (e) { await s.put('lastError', 'checkOff: ' + String((e && e.message) || e)); }
       try { await this.verifyNew(ev, runners, live); } catch (e) { await s.put('lastError', 'verifyNew: ' + String((e && e.message) || e)); }
       live.updatedAt = Date.now();
-      await s.put('live:' + ev.id, live);
+      await this.saveLive(ev.id, live);
     }
     for (const ev of running) { // event selesai bila semua pelarinya selesai
       const mine = runners.filter((r) => r.eventId === ev.id);
@@ -710,9 +779,9 @@ export class Store {
   // Akhiri satu event: arsipkan (snapshot pelari), hapus pelari event itu dari daftar live. Event lain tidak terpengaruh.
   async finish(ev) {
     const s = this.s;
-    const live = (await s.get('live:' + ev.id)) || { runners: {} };
+    const live = await this.getLive(ev.id);
     for (const id of Object.keys(live.runners)) await this.flush(ev.id, id, live.runners[id]);
-    await s.put('live:' + ev.id, live);
+    await this.putLive(ev.id, live);
     const evs0 = await loadEvs(s);
     const all = await loadRunners(s, evs0);
     ev.runners = [];
@@ -754,7 +823,7 @@ export class Store {
   async pointsOf(eid, rid) {
     const out = [];
     for (const [, rows] of await this.s.list({ prefix: 'trk:' + eid + ':' + rid + ':' })) for (const a of rows) out.push(a);
-    const live = await this.s.get('live:' + eid);
+    const live = await this.getLive(eid);
     const x = live && live.runners[rid];
     if (x && x.tail) for (const a of x.tail) out.push(a);
     return out;
@@ -817,7 +886,7 @@ export class Store {
     for (const ev of evs) { // timer mulai
       if (ev.status === 'scheduled' && now >= ev.startAt) {
         ev.status = 'running'; ev.startedAt = now; started = true;
-        await s.put('live:' + ev.id, { runners: {} });
+        await this.putLive(ev.id, { runners: {} });
         await this.qlog('event', 'Event terjadwal "' + ev.name + '" dimulai');
       }
     }
@@ -831,7 +900,23 @@ export class Store {
     }
     await this.rearm();
   }
+  // Nomor versi config: naik tiap ada perubahan yang memengaruhi /api/config (aksi admin, ingest/sync email, log antrean,
+  // event mulai/selesai). Ikut di /api/live supaya browser memuat ulang config hanya bila versinya berubah.
+  async bumpCfg() {
+    const st = (await this.s.get('settings')) || {};
+    st.cfgVer = Math.max(Date.now(), (st.cfgVer || 0) + 1); // selalu naik
+    await this.s.put('settings', st);
+  }
   async fetch(req) {
+    const b = await req.clone().json();
+    const res = await this.fetchOp(req);
+    if (ADMIN_OPS.includes(b.op)) { // ingest/sync menaikkan versi lewat qlog hanya bila ada yang berubah (sync rutin tidak)
+      let ok = true; try { ok = !(await res.clone().json() || {}).error; } catch (e) { /* abaikan */ }
+      if (ok) await this.bumpCfg();
+    }
+    return res;
+  }
+  async fetchOp(req) {
     const b = await req.json();
     const s = this.s;
     const out = (o) => new Response(JSON.stringify(o === undefined ? null : o));
@@ -867,13 +952,13 @@ export class Store {
         const rs = {}; let upd = 0;
         for (const ev of evs) {
           if (ev.status !== 'running') continue;
-          const live = (await s.get('live:' + ev.id)) || { runners: {} };
+          const live = await this.getLive(ev.id);
           for (const [id, x] of Object.entries(live.runners)) {
-            rs[id] = { status: x.status, message: x.message, src: x.src, note: x.note || '', fetchedAt: x.fetchedAt, count: x.count, km: kmOf(x), last: lastObj(x.last) };
+            rs[id] = { status: x.status, message: x.message, src: x.src, note: x.note || '', fetchedAt: x.fetchedAt, count: x.count, km: kmOf(x), last: lastObj(x.last), pace: paceOf(x) };
           }
           upd = Math.max(upd, live.updatedAt || 0);
         }
-        return out({ events: evs.map(pubEvent), interval: settings.interval, runners: rs, updatedAt: upd });
+        return out({ events: evs.map(pubEvent), interval: settings.interval, runners: rs, updatedAt: upd, cfgVer: settings.cfgVer || 0 });
       }
       case 'tracks': {
         const eid = String(b.event || (evs[0] && evs[0].id) || '');
@@ -882,7 +967,7 @@ export class Store {
         const rows = await s.list({ prefix: 'trk:' + eid + ':' });
         const by = {};
         for (const [k, v] of rows) { const rid = k.split(':')[2]; (by[rid] = by[rid] || []).push(...v); }
-        const live = (await s.get('live:' + eid)) || { runners: {} };
+        const live = await this.getLive(eid);
         for (const [rid, x] of Object.entries(live.runners)) if (x.tail && x.tail.length) (by[rid] = by[rid] || []).push(...x.tail);
         const tracks = {};
         for (const [rid, arr] of Object.entries(by)) tracks[rid] = thin(arr, MAX_SEND).map((a) => [Math.round(a[0] / 1000), a[1], a[2]]);
@@ -913,7 +998,7 @@ export class Store {
         }
         evs.push({ id, name, status: 'running', startedAt: now, endAt: endAt || null });
         await s.put('evs', evs);
-        await s.put('live:' + id, { runners: {} });
+        await this.putLive(id, { runners: {} });
         await this.qlog('event', 'Event "' + name + '" dimulai (' + evs.filter((e) => e.status === 'running').length + ' event berjalan)');
         await this.autoApprove(); // event live: antrean yang menunggu langsung diproses
         await s.setAlarm(now + 500);
@@ -942,7 +1027,7 @@ export class Store {
         for (const k of (await s.list({ prefix: 'trk:' + id + ':' })).keys()) await s.delete(k);
         for (const r of ((await s.get('routes:' + id)) || [])) await s.delete('route:' + r.id);
         await s.delete('routes:' + id); await s.delete('primary:' + id);
-        await s.delete('live:' + id); await s.delete('ev:' + id);
+        await this.dropLive(id); await s.delete('ev:' + id);
         await s.put('events', ((await s.get('events')) || []).filter((e) => e.id !== id));
         if (act) { await s.put('evs', evs.filter((e) => e.id !== id)); await s.put('runners', runners.filter((r) => r.eventId !== id)); await this.rearm(); }
         return out({ ok: true });
@@ -1066,7 +1151,7 @@ export class Store {
           const nev = { id: newId(), name: nn, status: 'running', startedAt: Date.now(), endAt: null };
           evs.push(nev);
           await s.put('evs', evs);
-          await s.put('live:' + nev.id, { runners: {} });
+          await this.putLive(nev.id, { runners: {} });
           for (const r of runners) if (!r.eventId) r.eventId = nev.id; // pelari lama tanpa event ikut event baru
           await this.qlog('event', 'Event "' + nn + '" dibuat dari antrean dan langsung dimulai');
           pe = { ev: nev }; created = true;
@@ -1251,7 +1336,7 @@ export default {
         const runners = admin ? st.runners : st.runners.filter((r) => !r.chk).map((r) => ({ id: r.id, name: r.name, color: r.color, eventId: r.eventId }));
         const useGpx = !(st.settings && st.settings.useGpx === false);
         const showRoutes = admin || useGpx; // tamu tidak menerima rute bila admin mematikan GPX
-        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? !!(st.settings && st.settings.emailScript === true) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, interval: (st.settings && st.settings.interval) || 30, corosFast: !!(st.settings && st.settings.corosFast), active: st.active || [], events: st.events || [] });
+        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? !!(st.settings && st.settings.emailScript === true) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, cfgVer: (st.settings && st.settings.cfgVer) || 0, interval: (st.settings && st.settings.interval) || 30, corosFast: !!(st.settings && st.settings.corosFast), active: st.active || [], events: st.events || [] });
       }
       if (u.pathname === '/api/route') {
         if (!(await isAdmin(request, env))) {
