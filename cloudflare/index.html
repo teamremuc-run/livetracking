@@ -122,6 +122,8 @@
 
 
   /* ---- Auto follow: peta bergantian mengikuti pelari tiap 10 detik ---- */
+  .leaflet-bottom.leaflet-left .leaflet-control.followwrap { margin-left: 10px; margin-bottom: 22px; }
+  .leaflet-bottom.leaflet-right .leaflet-control-zoom { margin-right: 15px; margin-bottom: 8px; }
   .followbtn { width: auto; max-width: 230px; padding: 6px 12px; min-height: 40px; display: flex; align-items: center; gap: 7px; font: 600 13.5px/1.2 var(--f-body);
     background: var(--surface); color: var(--fg); border: 0; border-radius: var(--r-sm); box-shadow: var(--shadow); cursor: pointer; text-align: left; }
   .followbtn .fb-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
@@ -502,7 +504,7 @@
   var AUTHKEY = 'ltm.auth.v1', TRAILKEY = 'ltm.trail.v1';
   var MAX_POINTS = 3000, ROUTE_OFF = 1500;
 
-  var map = L.map('map', { preferCanvas: true }).setView([-2.5, 118], 5);
+  var map = L.map('map', { preferCanvas: true, zoomControl: false }).setView([-2.5, 118], 5);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -2032,6 +2034,7 @@
     }
   });
   new LocCtl().addTo(map);
+  L.control.zoom({ position: 'bottomright', zoomInTitle: 'Perbesar', zoomOutTitle: 'Perkecil' }).addTo(map); // ditambah setelah tombol lokasi: di sudut bawah, kontrol yang lebih akhir tampil lebih atas
 
   // ---- Urutan pelari di peta (hanya bila event memakai GPX dan ada pelari di jalur): tombol tampil/sembunyi, panel agak transparan ----
   var ordShow = (function () { try { var v = localStorage.getItem('ltm.ord.v1'); if (v !== null) return v === '1'; } catch (e) { /* abaikan */ } return window.innerWidth >= 700; })();
@@ -2059,9 +2062,9 @@
   // ---- Auto follow: tombol di peta; saat aktif, peta mengikuti satu pelari dan berpindah ke pelari berikutnya (urut peringkat) tiap 10 detik ----
   var FOLLOW_MS = 10000, follow = { on: false, rid: null, nextAt: 0 }, followBtn = null, followLbl = null, followNum = null, followFill = null;
   var FollowCtl = L.Control.extend({
-    options: { position: 'topleft' },
+    options: { position: 'bottomleft' },
     onAdd: function () {
-      var wrap = L.DomUtil.create('div', 'leaflet-control');
+      var wrap = L.DomUtil.create('div', 'leaflet-control followwrap');
       followBtn = L.DomUtil.create('button', 'followbtn', wrap);
       followBtn.type = 'button'; followBtn.setAttribute('aria-pressed', 'false');
       followBtn.appendChild(L.DomUtil.create('span', 'fb-dot'));
