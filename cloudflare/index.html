@@ -120,6 +120,22 @@
   details[open] > :last-child { margin-bottom: 12px; }
 
 
+
+  /* ---- Auto follow: peta bergantian mengikuti pelari tiap 10 detik ---- */
+  .followbtn { width: auto; max-width: 230px; padding: 6px 12px; min-height: 40px; display: flex; align-items: center; gap: 7px; font: 600 13.5px/1.2 var(--f-body);
+    background: var(--surface); color: var(--fg); border: 0; border-radius: var(--r-sm); box-shadow: var(--shadow); cursor: pointer; text-align: left; }
+  .followbtn .fb-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .followbtn.on { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
+  .followbtn.on .fb-dot { background: var(--accent-text); animation: lbpulse 1.6s ease-in-out infinite; }
+  .followbtn .fb-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .followbtn .fb-n { font: 700 13px var(--f-num); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
+  .followbar { height: 3px; margin-top: 4px; border-radius: 2px; background: var(--line); overflow: hidden; display: none; }
+  .followbtn.on + .followbar { display: block; }
+  .followbar > i { display: block; height: 100%; background: var(--accent-text); width: 0; }
+  .lb-row.follow { box-shadow: inset 3px 0 0 var(--accent-text); }
+  .lb-row.follow .lb-name::before { content: "👁 "; }
+  @media (prefers-reduced-motion: reduce) { .followbtn.on .fb-dot { animation: none; } }
+
   /* ---- Papan peringkat (live + putar ulang) ---- */
   #lb { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); margin: 0 0 12px; box-shadow: var(--shadow); overflow: hidden; }
   #lb[hidden] { display: none; }
@@ -970,7 +986,7 @@
     var body = el('div', 'lb-body');
     var lead = rows[0] && rows[0].km > 0 ? rows[0].km : 0;
     rows.forEach(function (x, i) {
-      var r = x.r, row = el('div', 'lb-row' + (i === 0 && x.km > 0 ? ' p1' : ''));
+      var r = x.r, row = el('div', 'lb-row' + (i === 0 && x.km > 0 ? ' p1' : '') + (follow && follow.on && follow.rid === x.r.id ? ' follow' : ''));
       var fill = el('span', 'lb-fill'); fill.style.background = r.color; fill.style.width = (lead && x.km ? Math.max(2, Math.round(x.km / lead * 100)) : 0) + '%';
       row.appendChild(fill);
       var pos = el('div', 'lb-pos', x.km === null ? '–' : String(i + 1));
@@ -2039,6 +2055,62 @@
     }
   });
   new OrdCtl().addTo(map);
+
+  // ---- Auto follow: tombol di peta; saat aktif, peta mengikuti satu pelari dan berpindah ke pelari berikutnya (urut peringkat) tiap 10 detik ----
+  var FOLLOW_MS = 10000, follow = { on: false, rid: null, nextAt: 0 }, followBtn = null, followLbl = null, followNum = null, followFill = null;
+  var FollowCtl = L.Control.extend({
+    options: { position: 'topleft' },
+    onAdd: function () {
+      var wrap = L.DomUtil.create('div', 'leaflet-control');
+      followBtn = L.DomUtil.create('button', 'followbtn', wrap);
+      followBtn.type = 'button'; followBtn.setAttribute('aria-pressed', 'false');
+      followBtn.appendChild(L.DomUtil.create('span', 'fb-dot'));
+      followLbl = L.DomUtil.create('span', 'fb-t', followBtn); followLbl.textContent = 'Auto follow';
+      followNum = L.DomUtil.create('span', 'fb-n', followBtn);
+      var bar = L.DomUtil.create('div', 'followbar', wrap); followFill = L.DomUtil.create('i', '', bar);
+      L.DomEvent.disableClickPropagation(wrap);
+      followBtn.addEventListener('click', function () {
+        follow.on = !follow.on; follow.rid = null; follow.nextAt = 0;
+        if (follow.on) followStep(true);
+        followUI(); renderLeaderboard();
+      });
+      return wrap;
+    }
+  });
+  new FollowCtl().addTo(map);
+  function followPos(r) { return viewing && replayT !== null ? posAt(r, replayT) : lastOf(r); }
+  function followStep(first) { // pindah ke pelari berikutnya yang punya posisi (urutan = papan peringkat)
+    var cand = lbRows().map(function (x) { return x.r; }).filter(function (r) { return followPos(r); });
+    if (!cand.length) { follow.rid = null; follow.nextAt = Date.now() + 2000; return; }
+    var i = -1; cand.forEach(function (r, k) { if (r.id === follow.rid) i = k; });
+    var nx = cand[first && i < 0 ? 0 : (i + 1) % cand.length];
+    follow.rid = nx.id; follow.nextAt = Date.now() + FOLLOW_MS;
+    var p = followPos(nx);
+    if (p) map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15), { animate: true });
+    renderLeaderboard();
+  }
+  function followUI() {
+    if (!followBtn) return;
+    followBtn.className = 'followbtn' + (follow.on ? ' on' : '');
+    followBtn.setAttribute('aria-pressed', follow.on ? 'true' : 'false');
+    var r = follow.rid && runners.filter(function (x) { return x.id === follow.rid; })[0];
+    followBtn.title = follow.on ? 'Matikan auto follow' : 'Auto follow: peta bergantian mengikuti pelari tiap 10 detik';
+    if (!follow.on) { followLbl.textContent = 'Auto follow'; followNum.textContent = ''; followFill.style.width = '0'; return; }
+    followLbl.textContent = r ? 'Mengikuti: ' + (r.name || 'Pelari') : 'Mencari pelari…';
+    var left = Math.max(0, follow.nextAt - Date.now());
+    followNum.textContent = r ? Math.ceil(left / 1000) + ' dtk' : '';
+    followFill.style.width = r ? Math.round((1 - left / FOLLOW_MS) * 100) + '%' : '0';
+  }
+  setInterval(function () { // tiap 0,5 dtk: pusatkan pada pelari yang diikuti (ikut bergerak saat live/putar ulang); tiap 10 dtk ganti pelari
+    if (!follow.on) return;
+    if (Date.now() >= follow.nextAt) followStep(false);
+    else {
+      var r = follow.rid && runners.filter(function (x) { return x.id === follow.rid; })[0], p = r && followPos(r);
+      if (p) map.panTo([p.lat, p.lon], { animate: true, duration: 0.45, noMoveStart: true });
+      else if (!r || !p) followStep(false);
+    }
+    followUI();
+  }, 500);
   function renderOrder() {
     if (!ordWrap) return;
     var rt = (gpxOn && !viewing) ? primaryRoute() : null;
