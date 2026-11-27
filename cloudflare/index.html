@@ -238,6 +238,16 @@
   .route .rname { cursor: pointer; font-weight: 600; }
   .route .tag { font-size: 12px; color: var(--accent-text); }
 
+
+  /* ---- Tombol bantuan "?" di bawah tombol sembunyi/tampilkan panel ---- */
+  #help-btn { position: fixed; top: calc(54px + env(safe-area-inset-top, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)); z-index: 1200; width: 36px; height: 36px; min-height: 36px; padding: 0;
+    border-radius: 50%; font: 700 17px/1 var(--f-num); background: var(--surface); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; }
+  @media (display-mode: standalone) { #help-btn { top: calc(54px + env(safe-area-inset-top)); } }
+  .leaflet-top.leaflet-right .ordwrap { margin-top: 98px; }
+  dialog#help .hlist { list-style: none; margin: 0; padding: 12px 16px 16px; }
+  dialog#help .hlist li { margin: 0 0 12px; padding: 0; line-height: 1.5; font-size: 14.5px; }
+  dialog#help .hlist b { display: block; font: 700 15.5px/1.3 var(--f-num); letter-spacing: .01em; margin-bottom: 1px; }
+
   /* ---- Peta ---- */
   #toggle { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); z-index: 1200; box-shadow: var(--shadow); min-height: 36px; padding: 6px 13px;
     font-size: 13.5px; font-weight: 600; background: var(--surface); }
@@ -283,8 +293,12 @@
   .howto-btn { min-height: 34px; padding: 5px 14px; font-size: 13.5px; font-weight: 600; border-radius: 999px; }
   dialog#howto { background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 16px; padding: 0; width: min(560px, calc(100% - 24px));
     max-height: min(86vh, 760px); overflow: auto; box-shadow: 0 18px 50px rgba(0,0,0,.6); }
+  dialog#help { background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 16px; padding: 0; width: min(560px, calc(100% - 24px));
+    max-height: min(86vh, 760px); overflow: auto; box-shadow: 0 18px 50px rgba(0,0,0,.6); }
   dialog#howto::backdrop { background: rgba(0,0,0,.62); }
+  dialog#help::backdrop { background: rgba(0,0,0,.62); }
   dialog#howto[open] { display: block; }
+  dialog#help[open] { display: block; }
   .howto-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px 10px; background: var(--surface); border-bottom: 1px solid var(--line-soft); }
   .howto-head h2 { margin: 0; font: 700 21px/1.1 var(--f-num); }
   .howto-mail { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 16px 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); font-size: 13.5px; color: var(--muted); }
@@ -294,16 +308,28 @@
   .howto-tabs button { flex: 1; font-weight: 600; }
   .howto-tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
   dialog#howto section { padding: 0 16px; }
+  dialog#help section { padding: 0 16px; }
   dialog#howto h3 { margin: 16px 0 6px; font: 700 17px/1.25 var(--f-num); }
+  dialog#help h3 { margin: 16px 0 6px; font: 700 17px/1.25 var(--f-num); }
   .howto-note { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
   dialog#howto ol, dialog#howto ul { margin: 6px 0 0; padding-left: 22px; }
+  dialog#help ol, dialog#help ul { margin: 6px 0 0; padding-left: 22px; }
   dialog#howto li { margin: 0 0 8px; line-height: 1.5; font-size: 14.5px; }
+  dialog#help li { margin: 0 0 8px; line-height: 1.5; font-size: 14.5px; }
   dialog#howto li ul { margin-top: 6px; }
+  dialog#help li ul { margin-top: 6px; }
   .howto-hari-h { margin: 6px 0 16px; padding-bottom: 4px; border-top: 1px solid var(--line-soft); }
   @media (max-width: 819px) { .howto-mail span { flex: 1 1 100%; } .howto-mail code { flex: 1 1 auto; min-width: 0; } }
   @media (max-width: 819px) { dialog#howto { margin: auto 0 0; width: 100%; max-width: none; max-height: 88vh; border-radius: 16px 16px 0 0; border-bottom: 0; } }
+  @media (max-width: 819px) { dialog#help { margin: auto 0 0; width: 100%; max-width: none; max-height: 88vh; border-radius: 16px 16px 0 0; border-bottom: 0; } }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+  /* Popup bantuan: tepat di tengah area PETA (bukan di tengah seluruh layar / lembar bawah) */
+  dialog#help.pop { position: fixed; margin: 0; inset: auto; top: 50%; left: calc(392px + (100vw - 392px) / 2); transform: translate(-50%, -50%);
+    width: min(500px, calc(100vw - 392px - 28px)); max-width: none; max-height: min(78vh, 640px); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.55); z-index: 1300; }
+  @media (max-width: 819px) { dialog#help.pop { top: 28vh; left: 50%; width: calc(100vw - 24px); max-height: 38vh; } }
+  @media (display-mode: standalone) and (max-width: 819px) { dialog#help.pop { top: calc(27vh + env(safe-area-inset-top)); } }
 </style>
 </head>
 <body>
@@ -439,9 +465,26 @@
     <div id="list"></div>
   </div>
   <button id="toggle" type="button" title="Tampilkan hanya peta">Sembunyikan panel</button>
+  <button id="help-btn" type="button" title="Tentang aplikasi ini" aria-label="Tentang aplikasi ini">?</button>
 </div>
 
 <div id="toast" role="status"></div>
+<dialog id="help" class="pop" aria-labelledby="help-title">
+  <div class="howto-head">
+    <h2 id="help-title">Tentang aplikasi ini</h2>
+    <button type="button" class="ico" id="help-close" aria-label="Tutup">✕</button>
+  </div>
+  <ul class="hlist">
+    <li><b>Apa ini?</b>Peta untuk memantau banyak pelari sekaligus, langsung dari link Garmin LiveTrack dan COROS yang mereka kirim. Dibuat untuk TEAM REMUC.</li>
+    <li><b>Dari mana datanya?</b>Server mengambil posisi pelari secara berkala selama event berjalan (sesuai pengaturan admin), lalu semua penonton melihat data yang sama. Link pribadi pelari tidak pernah ditampilkan ke penonton.</li>
+    <li><b>Membaca layar</b>Papan peringkat diurutkan menurut jarak tempuh. Ketuk pelari untuk detail dan grafik pace per km (batang lebih tinggi = lebih cepat). 📍 membuka lokasi di Google Maps, 👣 menampilkan atau menyembunyikan jejak.</li>
+    <li><b>Tanda ⚠ diam</b>Pelari tidak mengirim titik baru lebih dari 5 menit (sinyal atau HP). Jeda kecil dari COROS itu normal.</li>
+    <li><b>Auto follow</b>Tombol di kiri bawah peta: peta bergantian mengikuti tiap pelari setiap 10 detik. Berhenti sendiri saat semua pelari finish, dan menunggu saat putar ulang dijeda.</li>
+    <li><b>Event lalu &amp; putar ulang</b>Event yang selesai disimpan sebagai arsip. Pilih di &ldquo;Event lalu&rdquo;, lalu geser penggeser atau tekan ▶ untuk memutar ulang lomba.</li>
+    <li><b>Admin</b>Masuk lewat alamat <code>/admin</code> untuk menambah pelari dan mengatur event.</li>
+  </ul>
+</dialog>
+
 <dialog id="howto" aria-labelledby="howto-title">
   <div class="howto-head">
     <h2 id="howto-title">Cara kirim LiveTrack</h2>
@@ -2059,6 +2102,22 @@
   });
   new OrdCtl().addTo(map);
 
+
+  (function () { // tombol bantuan "?": popup non-modal di tengah peta; tutup dengan ✕, klik di luar, atau Esc
+    var d = $('help'), b = $('help-btn');
+    if (!d || !b) return;
+    function closeH() { if (d.close) d.close(); else d.removeAttribute('open'); }
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (d.open) { closeH(); return; }
+      if (typeof d.show === 'function') d.show(); else d.setAttribute('open', '');
+      d.scrollTop = 0;
+    });
+    $('help-close').addEventListener('click', closeH);
+    document.addEventListener('click', function (e) { if (d.open && !d.contains(e.target)) closeH(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && d.open) closeH(); });
+  })();
+
   // ---- Auto follow: tombol di peta; saat aktif, peta mengikuti satu pelari dan berpindah ke pelari berikutnya (urut peringkat) tiap 10 detik ----
   var FOLLOW_MS = 10000, follow = { on: false, rid: null, nextAt: 0 }, followBtn = null, followLbl = null, followNum = null, followFill = null;
   var FollowCtl = L.Control.extend({
@@ -2073,7 +2132,8 @@
       var bar = L.DomUtil.create('div', 'followbar', wrap); followFill = L.DomUtil.create('i', '', bar);
       L.DomEvent.disableClickPropagation(wrap);
       followBtn.addEventListener('click', function () {
-        follow.on = !follow.on; follow.rid = null; follow.nextAt = 0;
+        if (!follow.on && allFinished()) { toast(viewing ? 'Semua pelari sudah finish di titik ini. Mulai putar ulang atau geser penggeser ke awal dulu.' : 'Semua pelari sudah finish.'); return; }
+        follow.on = !follow.on; follow.rid = null; follow.nextAt = 0; followTick = Date.now();
         if (follow.on) followStep(true);
         followUI(); renderLeaderboard();
       });
@@ -2081,6 +2141,12 @@
     }
   });
   new FollowCtl().addTo(map);
+  var followTick = 0;
+  function allFinished() { // live: semua pelari berstatus selesai; arsip: belum diputar atau waktu putar ulang sudah di akhir
+    if (viewing) return replayT === null || replayT >= tMax;
+    return runners.length > 0 && runners.every(function (r) { return r.status === 'ended'; });
+  }
+  function followStop(msg) { follow.on = false; follow.rid = null; followUI(); renderLeaderboard(); if (msg) toast(msg); }
   function followPos(r) { return viewing && replayT !== null ? posAt(r, replayT) : lastOf(r); }
   function followStep(first) { // pindah ke pelari berikutnya yang punya posisi (urutan = papan peringkat)
     var cand = lbRows().map(function (x) { return x.r; }).filter(function (r) { return followPos(r); });
@@ -2099,13 +2165,17 @@
     var r = follow.rid && runners.filter(function (x) { return x.id === follow.rid; })[0];
     followBtn.title = follow.on ? 'Matikan auto follow' : 'Auto follow: peta bergantian mengikuti pelari tiap 10 detik';
     if (!follow.on) { followLbl.textContent = 'Auto follow'; followNum.textContent = ''; followFill.style.width = '0'; return; }
-    followLbl.textContent = r ? 'Mengikuti: ' + (r.name || 'Pelari') : 'Mencari pelari…';
+    var paused = viewing && !replayTimer;
+    followLbl.textContent = r ? (paused ? '⏸ Jeda: ' : 'Mengikuti: ') + (r.name || 'Pelari') : 'Mencari pelari…';
     var left = Math.max(0, follow.nextAt - Date.now());
     followNum.textContent = r ? Math.ceil(left / 1000) + ' dtk' : '';
     followFill.style.width = r ? Math.round((1 - left / FOLLOW_MS) * 100) + '%' : '0';
   }
   setInterval(function () { // tiap 0,5 dtk: pusatkan pada pelari yang diikuti (ikut bergerak saat live/putar ulang); tiap 10 dtk ganti pelari
     if (!follow.on) return;
+    var nowT = Date.now(), dt = nowT - (followTick || nowT); followTick = nowT;
+    if (allFinished()) { followStop(viewing ? 'Putar ulang selesai: auto follow berhenti.' : 'Semua pelari sudah finish: auto follow berhenti.'); return; }
+    if (viewing && !replayTimer) { follow.nextAt += dt; followUI(); return; } // putar ulang dijeda: hitungan mundur ikut berhenti
     if (Date.now() >= follow.nextAt) followStep(false);
     else {
       var r = follow.rid && runners.filter(function (x) { return x.id === follow.rid; })[0], p = r && followPos(r);
