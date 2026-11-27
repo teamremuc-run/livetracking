@@ -330,6 +330,14 @@
     width: min(500px, calc(100vw - 392px - 28px)); max-width: none; max-height: min(78vh, 640px); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.55); z-index: 1300; }
   @media (max-width: 819px) { dialog#help.pop { top: 28vh; left: 50%; width: calc(100vw - 24px); max-height: 38vh; } }
   @media (display-mode: standalone) and (max-width: 819px) { dialog#help.pop { top: calc(27vh + env(safe-area-inset-top)); } }
+
+  /* ---- Scrollbar tipis mengikuti tema (tanpa panah) ---- */
+  * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 30%, transparent) transparent; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fg) 30%, transparent); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fg) 50%, transparent); background-clip: content-box; }
+  ::-webkit-scrollbar-button, ::-webkit-scrollbar-corner { display: none; }
 </style>
 </head>
 <body>
@@ -346,11 +354,6 @@
       <button id="push-btn" type="button" hidden title="Notifikasi di perangkat ini: event dimulai/berakhir, pelari diterima/ditolak. Hanya untuk admin yang sedang login. Di iPhone, aplikasi harus dipasang ke Layar Utama dulu.">🔔 Aktifkan notifikasi</button>
       <button id="push-test" type="button" hidden>Tes</button>
       <button id="logout" type="button" hidden>Keluar</button>
-    </div>
-    <div class="howto-row" id="howto-row">
-      <span class="howto-label">Cara kirim LiveTrack</span>
-      <button type="button" class="howto-btn" data-howto="garmin">Garmin</button>
-      <button type="button" class="howto-btn" data-howto="coros">COROS</button>
     </div>
     <form id="login" hidden autocomplete="on">
       <input id="lg-user" placeholder="User" autocomplete="username" autocapitalize="none" required>
@@ -481,7 +484,11 @@
     <li><b>Tanda ⚠ diam</b>Pelari tidak mengirim titik baru lebih dari 5 menit (sinyal atau HP). Jeda kecil dari COROS itu normal.</li>
     <li><b>Auto follow</b>Tombol di kiri bawah peta: peta bergantian mengikuti tiap pelari setiap 10 detik. Berhenti sendiri saat semua pelari finish, dan menunggu saat putar ulang dijeda.</li>
     <li><b>Event lalu &amp; putar ulang</b>Event yang selesai disimpan sebagai arsip. Pilih di &ldquo;Event lalu&rdquo;, lalu geser penggeser atau tekan ▶ untuk memutar ulang lomba.</li>
-    <li><b>Admin</b>Masuk lewat alamat <code>/admin</code> untuk menambah pelari dan mengatur event.</li>
+    <li><b>Cara kirim LiveTrack</b>Pelari mengirim link live track lewat email. Lihat langkahnya:
+      <div class="howto-row" id="howto-row" style="margin:8px 0 0">
+        <button type="button" class="howto-btn" data-howto="garmin">Garmin</button>
+        <button type="button" class="howto-btn" data-howto="coros">COROS</button>
+      </div></li>
   </ul>
 </dialog>
 
@@ -2114,6 +2121,7 @@
       d.scrollTop = 0;
     });
     $('help-close').addEventListener('click', closeH);
+    d.querySelectorAll('.howto-btn').forEach(function (x) { x.addEventListener('click', closeH); }); // panduan Garmin/COROS tampil di dialog sendiri
     document.addEventListener('click', function (e) { if (d.open && !d.contains(e.target)) closeH(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && d.open) closeH(); });
   })();
