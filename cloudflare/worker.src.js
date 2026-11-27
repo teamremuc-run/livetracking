@@ -486,6 +486,26 @@ function thin(arr, max) {
   return out;
 }
 
+// Pace per km (detik) dari seluruh titik tersimpan [t_ms, lat, lon, alt, hr, speed, dist]: jarak = jarak perangkat bila ada, kalau tidak haversine
+// (monoton, sama seperti addPoint); waktu lewat tiap km diinterpolasi. Hanya km penuh; maks 400 km terakhir.
+function splitsOf(arr) {
+  const out = []; let cum = 0, pd = 0, pT = 0, lapT = 0, lapN = 0, prev = null;
+  for (const a of arr) {
+    if (prev) cum += hav(prev[1], prev[2], a[1], a[2]);
+    const d = Math.max(pd, a[6] > 0 ? a[6] : cum);
+    if (!prev) { lapT = a[0]; lapN = Math.floor(d / 1000); }
+    else {
+      const ds = d - pd;
+      while (d >= (lapN + 1) * 1000 && ds > 0) {
+        const tc = pT + (((lapN + 1) * 1000 - pd) / ds) * (a[0] - pT);
+        out.push(Math.round((tc - lapT) / 1000)); lapT = tc; lapN++;
+      }
+    }
+    pd = d; pT = a[0]; prev = a;
+  }
+  return { l: out.slice(-400), e: lapN }; // l = detik per km penuh, e = nomor km terakhir yang selesai (untuk menyambung dengan pace.laps dari /api/live)
+}
+
 // Tambah satu titik baru ke status pelari + hitung statistik pace SENDIRI dari waktu & jarak titik (COROS tidak mengirim kecepatan,
 // Garmin kadang kosong). Jarak = jarak perangkat bila ada (seperti kmOf), kalau tidak jarak haversine; selalu naik monoton.
 // Pace rata-rata memakai waktu bergerak (selang <= 120 dtk dan >= 0,5 m/s); lap = tiap 1 km (waktu lewat diinterpolasi).
@@ -1096,10 +1116,13 @@ export class Store {
         for (const [k, v] of rows) { const rid = k.split(':')[2]; (by[rid] = by[rid] || []).push(...v); }
         const live = await this.getLive(eid);
         for (const [rid, x] of Object.entries(live.runners)) if (x.tail && x.tail.length) (by[rid] = by[rid] || []).push(...x.tail);
-        const tracks = {};
-        for (const [rid, arr] of Object.entries(by)) tracks[rid] = thin(arr, MAX_SEND).map((a) => [Math.round(a[0] / 1000), a[1], a[2]]);
+        const tracks = {}, splits = {};
+        for (const [rid, arr] of Object.entries(by)) {
+          tracks[rid] = thin(arr, MAX_SEND).map((a) => [Math.round(a[0] / 1000), a[1], a[2]]);
+          splits[rid] = splitsOf(arr);
+        }
         const rr = await eventRoutes(s, ev);
-        return out({ event: Object.assign(pubEvent(ev), { runners: ev.runners || null }), tracks, routes: rr.routes, primary: rr.primary });
+        return out({ event: Object.assign(pubEvent(ev), { runners: ev.runners || null }), tracks, splits, routes: rr.routes, primary: rr.primary });
       }
       case 'export': return this.exportData(b);
       case 'startEvent': {

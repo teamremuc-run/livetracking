@@ -119,6 +119,51 @@
   details#gpx, details#io, details#pend { padding-bottom: 1px; }
   details[open] > :last-child { margin-bottom: 12px; }
 
+
+  /* ---- Papan peringkat (live + putar ulang) ---- */
+  #lb { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); margin: 0 0 12px; box-shadow: var(--shadow); overflow: hidden; }
+  #lb[hidden] { display: none; }
+  .lb-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; background: none; border: 0; border-radius: 0; color: var(--fg); cursor: pointer; text-align: left; min-height: 40px; }
+  .lb-title { font: 700 16px/1 var(--f-num); letter-spacing: .06em; text-transform: uppercase; }
+  .lb-mode { margin-left: auto; font: 600 12px/1 var(--f-num); letter-spacing: .04em; color: var(--muted); white-space: nowrap; }
+  .lb-mode.live { color: var(--live); }
+  .lb-mode.live::before { content: "● "; animation: lbpulse 1.6s ease-in-out infinite; }
+  @keyframes lbpulse { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .lb-mode.live::before { animation: none; } }
+  .lb-chev { width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s; flex: none; margin-left: 4px; }
+  #lb.shut .lb-chev { transform: rotate(-45deg); }
+  #lb.shut .lb-body { display: none; }
+  .lb-body { border-top: 1px solid var(--line-soft); max-height: 340px; overflow: auto; overscroll-behavior: contain; }
+  .lb-row { position: relative; display: grid; grid-template-columns: 34px 10px minmax(0, 1fr) auto auto; align-items: center; gap: 0 9px; padding: 7px 12px; min-height: 40px;
+    border-bottom: 1px solid var(--line-soft); cursor: pointer; isolation: isolate; font-variant-numeric: tabular-nums; }
+  .lb-row:last-child { border-bottom: 0; }
+  .lb-row:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+  .lb-fill { position: absolute; left: 0; top: 0; bottom: 0; z-index: -1; opacity: .16; transition: width .4s ease; }
+  @media (prefers-reduced-motion: reduce) { .lb-fill { transition: none; } }
+  .lb-pos { font: 700 20px/1 var(--f-num); text-align: center; position: relative; }
+  .lb-row.p1 .lb-pos { color: var(--accent-text); }
+  .lb-d { position: absolute; left: 0; right: 0; bottom: -9px; font: 600 9.5px/1 var(--f-num); }
+  .lb-d.up { color: var(--live); } .lb-d.dn { color: var(--bad); }
+  .lb-dot { width: 10px; height: 10px; border-radius: 50%; }
+  .lb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .lb-name small { color: var(--warn); font-weight: 600; margin-left: 4px; }
+  .lb-km { text-align: right; font: 700 16px/1.1 var(--f-num); }
+  .lb-km span { display: block; font: 500 11.5px/1.2 var(--f-body); color: var(--muted); }
+  .lb-pace { min-width: 52px; text-align: right; font: 600 13.5px/1.1 var(--f-num); color: var(--muted); }
+  .lb-pace small { display: block; font: 500 10.5px/1.2 var(--f-body); }
+  .lb-empty { padding: 12px; color: var(--muted); font-size: 13.5px; }
+
+  /* ---- Grafik bar pace per km ---- */
+  .pchart { display: block; width: 100%; height: auto; overflow: visible; }
+  .pchart .pc-t { fill: var(--muted); font: 600 9px var(--f-num); }
+  .pchart .pc-v { fill: var(--fg); font: 600 9px var(--f-num); }
+  .pchart .pc-avg { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+  .pchart .pc-base { stroke: var(--line); stroke-width: 1; }
+  .pchart rect.pc-best { stroke: var(--fg); stroke-width: 1.3; }
+  .pc-cap { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .pc-cap b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pcmini { grid-column: 2 / 4; margin-top: 4px; max-width: 220px; }
+
   /* ---- Daftar pelari ---- */
   #list { display: flex; flex-direction: column; gap: 8px; }
   .runner { position: relative; display: grid; grid-template-columns: 14px 1fr auto; gap: 4px 10px; padding: 12px 12px 12px 14px;
@@ -372,6 +417,7 @@
       <input id="file" type="file" accept=".json,application/json" hidden>
       <div id="iomsg" class="row"></div>
     </details>
+    <section id="lb" hidden aria-label="Papan peringkat"></section>
     <div id="list"></div>
   </div>
   <button id="toggle" type="button" title="Tampilkan hanya peta">Sembunyikan panel</button>
@@ -663,6 +709,7 @@
     $('rp-slider').value = String(Math.round(frac * 1000));
     $('rp-clock').textContent = fmtElapsed(replayT - tMin) + ' · ' + new Date(replayT).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
     runners.forEach(draw);
+    renderLeaderboard(); refreshCharts();
   }
   function stopReplay() {
     clearInterval(replayTimer); replayTimer = null;
@@ -816,6 +863,8 @@
         (r.prog.along / 1000).toFixed(2) + ' dari ' + (r.prog.total / 1000).toFixed(2) + ' km');
     }
     d.appendChild(kv);
+    d.appendChild(el('h4', null, 'Pace per km'));
+    r.chartHost = el('div', 'pchost'); d.appendChild(r.chartHost); fillDetailChart(r);
     if (r.sum && r.sum.hourly && r.sum.hourly.length) {
       d.appendChild(el('h4', null, 'Jarak per jam (km)'));
       var bars = el('div'); bars.style.cssText = 'display:flex;align-items:flex-end;gap:2px;height:48px';
@@ -844,7 +893,203 @@
     return b;
   }
 
-  function render() { renderList(); renderOrder(); }
+
+  // ---- Jarak kumulatif per pelari (untuk papan peringkat saat putar ulang) ----
+  // r.points = garis ringkas dari server; jarak dihitung haversine lalu diskalakan agar total = r.km (jarak resmi dari server).
+  function cumOf(r) {
+    var n = r.points.length;
+    if (r.cdN === n && r.cd) return r.cd;
+    var cd = new Array(n), d = 0;
+    for (var i = 0; i < n; i++) { if (i) d += hav(r.points[i - 1], r.points[i]); cd[i] = d; }
+    var k = r.km > 0 && d > 0 ? (r.km * 1000) / d : 1;
+    if (k !== 1) for (i = 0; i < n; i++) cd[i] *= k;
+    r.cd = cd; r.cdN = n;
+    return cd;
+  }
+  function distAt(r, T) { // meter yang sudah ditempuh pada waktu T; null = belum mulai
+    var p = r.points, n = p.length;
+    if (!n || T < p[0].t) return null;
+    var cd = cumOf(r);
+    if (T >= p[n - 1].t) return cd[n - 1];
+    var lo = 0, hi = n - 1;
+    while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (p[mid].t <= T) lo = mid; else hi = mid; }
+    var f = (T - p[lo].t) / ((p[hi].t - p[lo].t) || 1);
+    return cd[lo] + (cd[hi] - cd[lo]) * f;
+  }
+  function paceAtReplay(r, T, d1) { // pace (detik/km) dalam jendela terakhir; jendela melebar bila titik jarang
+    var p = r.points, n = p.length;
+    if (n < 2 || d1 === null) return null;
+    var win = Math.max(300000, 4 * (p[n - 1].t - p[0].t) / (n - 1));
+    var t0 = Math.max(p[0].t, T - win), d0 = distAt(r, t0), dt = Math.min(T, p[n - 1].t) - t0;
+    if (d0 === null || dt < 20000 || d1 - d0 < 20) return null;
+    return dt / 1000 / ((d1 - d0) / 1000);
+  }
+
+  // ---- Papan peringkat ----
+  var LBKEY = 'ltm.lb.v1', lbShut = false, lbPrev = {}, lbHist = null, lbCtx = '';
+  try { lbShut = localStorage.getItem(LBKEY) === 'shut'; } catch (e) { /* abaikan */ }
+  function fmtGapKm(g) { return g < 0.0005 ? '' : g < 1 ? '+' + Math.round(g * 1000) + ' m' : '+' + g.toFixed(2) + ' km'; }
+  function lbRows() {
+    var T = viewing && replayT !== null ? replayT : null;
+    return runners.map(function (r) {
+      var km = null, pace = null, last = lastOf(r);
+      if (T !== null) {
+        var d = distAt(r, T);
+        if (d !== null) { km = d / 1000; var sp = paceAtReplay(r, T, d); pace = sp ? fmtSec(sp) : null; }
+      } else if (last || (r.km || 0) > 0) {
+        km = r.km || 0;
+        if (viewing) { pace = r.sum && r.sum.lastT > r.sum.firstT && km > 0.05 ? fmtSec((r.sum.lastT - r.sum.firstT) / 1000 / km) : null; }
+        else { var pn = paceNow(r, last); pace = pn === '-' ? null : pn.replace(' /km', ''); }
+      }
+      return { r: r, km: km, pace: pace };
+    }).sort(function (a, b) { return ((b.km === null ? -1 : b.km) - (a.km === null ? -1 : a.km)) || (a.r.order - b.r.order); });
+  }
+  function renderLeaderboard() {
+    var box = $('lb');
+    if (!box) return;
+    if (cfgError || !runners.length) { box.hidden = true; return; }
+    box.hidden = false;
+    var rows = lbRows(), replaying = viewing && replayT !== null;
+    var ctx = (viewing || 'live') + ':' + (eventInfo ? eventInfo.id : '');
+    if (ctx !== lbCtx) { lbCtx = ctx; lbPrev = {}; lbHist = null; }
+    var cur = {}; rows.forEach(function (x, i) { cur[x.r.id] = i + 1; });
+    if (!replaying) { // panah naik/turun = dibanding ±1 menit lalu (tidak berkedip tiap gambar ulang)
+      var now = Date.now();
+      if (!lbHist) lbHist = { t: now, ranks: cur };
+      else if (now - lbHist.t > 60000) { lbPrev = lbHist.ranks; lbHist = { t: now, ranks: cur }; }
+    } else lbPrev = {};
+    box.className = lbShut ? 'shut' : '';
+    box.textContent = '';
+    var head = el('button', 'lb-head'); head.type = 'button'; head.setAttribute('aria-expanded', lbShut ? 'false' : 'true');
+    head.appendChild(el('span', 'lb-title', 'Papan peringkat'));
+    var mode = viewing ? (replaying ? '⏪ ' + fmtElapsed(replayT - tMin) : 'Hasil akhir') : (hasRunning() ? 'LIVE' : 'Event tidak berjalan');
+    head.appendChild(el('span', 'lb-mode' + (!viewing && hasRunning() ? ' live' : ''), mode));
+    head.appendChild(el('span', 'lb-chev'));
+    head.addEventListener('click', function () { lbShut = !lbShut; try { localStorage.setItem(LBKEY, lbShut ? 'shut' : 'open'); } catch (e) { /* abaikan */ } renderLeaderboard(); });
+    box.appendChild(head);
+    var body = el('div', 'lb-body');
+    var lead = rows[0] && rows[0].km > 0 ? rows[0].km : 0;
+    rows.forEach(function (x, i) {
+      var r = x.r, row = el('div', 'lb-row' + (i === 0 && x.km > 0 ? ' p1' : ''));
+      var fill = el('span', 'lb-fill'); fill.style.background = r.color; fill.style.width = (lead && x.km ? Math.max(2, Math.round(x.km / lead * 100)) : 0) + '%';
+      row.appendChild(fill);
+      var pos = el('div', 'lb-pos', x.km === null ? '–' : String(i + 1));
+      var was = lbPrev[r.id];
+      if (x.km !== null && was && was !== i + 1) pos.appendChild(el('span', 'lb-d ' + (was > i + 1 ? 'up' : 'dn'), (was > i + 1 ? '▲' : '▼') + Math.abs(was - (i + 1))));
+      row.appendChild(pos);
+      var dot = el('span', 'lb-dot'); dot.style.background = r.color; row.appendChild(dot);
+      var nm = el('div', 'lb-name', r.name || 'Pelari');
+      if (!viewing && isStale(r)) nm.appendChild(el('small', null, '⚠ diam'));
+      else if (!viewing && r.status === 'ended') nm.appendChild(el('small', null, 'selesai'));
+      row.appendChild(nm);
+      var kmEl = el('div', 'lb-km', x.km === null ? '–' : x.km.toFixed(2) + ' km');
+      if (x.km !== null && i > 0 && lead) { var g = fmtGapKm(lead - x.km); if (g) kmEl.appendChild(el('span', null, g)); }
+      row.appendChild(kmEl);
+      var pc = el('div', 'lb-pace', x.pace || '–'); pc.appendChild(el('small', null, '/km'));
+      row.appendChild(pc);
+      row.addEventListener('click', function () {
+        var pos2 = replaying ? posAt(r, replayT) : lastOf(r);
+        if (pos2) map.setView([pos2.lat, pos2.lon], Math.max(map.getZoom(), 15));
+      });
+      body.appendChild(row);
+    });
+    box.appendChild(body);
+  }
+
+  // ---- Grafik bar pace per km ----
+  // Tinggi batang = kecepatan (lebih tinggi = lebih cepat), label = pace m:ss /km. Lebih dari 60 km: dikelompokkan, tiap batang = rata-rata beberapa km.
+  function svgEl(tag, attrs, text) {
+    var n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  function splitsFor(r) { // km yang sudah selesai (saat putar ulang: sampai posisi waktu sekarang)
+    var s = r.splits || [];
+    if (viewing && replayT !== null) {
+      var d = distAt(r, replayT);
+      if (d === null) return { s: [], off: 0 };
+      var off = (r.splitEnd || s.length) - s.length;
+      return { s: s.slice(0, Math.max(0, Math.floor(d / 1000) - off)), off: off };
+    }
+    return { s: s, off: (r.splitEnd || s.length) - s.length };
+  }
+  function mergeSplits(r) { // sambungkan km baru dari /api/live (pace.laps) ke splits yang dimuat dari /api/tracks
+    var p = r.pace;
+    if (!p || !p.laps || !r.splits || r.splitEnd === undefined) return;
+    var miss = p.lapN - r.splitEnd;
+    if (miss <= 0) return;
+    if (miss > p.laps.length) { if (!r.tkAt || Date.now() - r.tkAt > 60000) { r.tkAt = Date.now(); r.needTracks = true; } return; }
+    r.splits = r.splits.concat(p.laps.slice(p.laps.length - miss));
+    r.splitEnd = p.lapN;
+  }
+  function paceChart(r, mini) {
+    var sf = splitsFor(r), all = sf.s;
+    var maxBars = mini ? 24 : 60, g = 1, base = sf.off, seq = all;
+    if (mini) { seq = all.slice(-maxBars); base += all.length - seq.length; }
+    else if (all.length > maxBars) g = Math.ceil(all.length / maxBars);
+    var bars = [];
+    for (var i = 0; i < seq.length; i += g) {
+      var items = seq.slice(i, i + g).filter(function (v) { return v >= 120 && v <= 2400; });
+      bars.push({ v: items.length ? items.reduce(function (a, b) { return a + b; }, 0) / items.length : null, from: base + i + 1, to: base + Math.min(seq.length, i + g) });
+    }
+    var vals = bars.filter(function (b) { return b.v !== null; }).map(function (b) { return b.v; });
+    var W = mini ? 220 : 340, H = mini ? 30 : 118, padT = mini ? 2 : 14, padB = mini ? 2 : 16, padX = 2;
+    var svg = svgEl('svg', { 'class': 'pchart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', preserveAspectRatio: 'xMinYMid meet' });
+    if (!vals.length) { return null; }
+    var fast = Math.min.apply(null, vals), slow = Math.max.apply(null, vals), rng = slow - fast;
+    var floorP = slow + rng * 0.2 + 10, topP = fast - rng * 0.1 - 3, ph = H - padT - padB;
+    function hOf(v) { return Math.max(0.08, Math.min(1, (floorP - v) / (floorP - topP))); }
+    var n = bars.length, slot = (W - padX * 2) / n, gap = slot > 6 ? 2 : slot > 2.5 ? 1 : 0.5, bw = Math.max(0.8, slot - gap);
+    svg.setAttribute('aria-label', 'Pace per km ' + (r.name || 'pelari') + ': tercepat ' + fmtSec(fast) + ', terlambat ' + fmtSec(slow) + ' per km');
+    if (!mini) svg.appendChild(svgEl('line', { 'class': 'pc-base', x1: padX, x2: W - padX, y1: H - padB + 0.5, y2: H - padB + 0.5 }));
+    var every = Math.max(1, Math.ceil(n / 8)), showV = !mini && n <= 14, bestIdx = bars.findIndex(function (b) { return b.v === fast; });
+    bars.forEach(function (b, k) {
+      var x = padX + k * slot + gap / 2;
+      var tip = (b.from === b.to ? 'Km ' + b.from : 'Km ' + b.from + '–' + b.to) + (b.v === null ? ': tidak valid (jeda/GPS)' : ': ' + fmtSec(b.v) + ' /km');
+      if (b.v === null) { var t0 = svgEl('rect', { x: x, y: H - padB - 2, width: bw, height: 2, fill: r.color, opacity: 0.3 }); t0.appendChild(svgEl('title', {}, tip)); svg.appendChild(t0); return; }
+      var h = hOf(b.v) * ph, y = H - padB - h;
+      var rc = svgEl('rect', { x: x, y: y, width: bw, height: h, rx: bw > 5 ? 1.5 : 0, fill: r.color, opacity: k === bestIdx ? 1 : 0.8, 'class': k === bestIdx && !mini ? 'pc-best' : '' });
+      rc.appendChild(svgEl('title', {}, tip));
+      svg.appendChild(rc);
+      if (showV) svg.appendChild(svgEl('text', { 'class': 'pc-v', x: x + bw / 2, y: y - 3, 'text-anchor': 'middle' }, fmtSec(b.v)));
+      if (!mini && k % every === 0) svg.appendChild(svgEl('text', { 'class': 'pc-t', x: x + bw / 2, y: H - 4, 'text-anchor': 'middle' }, String(b.from)));
+    });
+    if (!mini && vals.length > 1) { // garis putus-putus = rata-rata
+      var avg = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length, ya = H - padB - hOf(avg) * ph;
+      svg.appendChild(svgEl('line', { 'class': 'pc-avg', x1: padX, x2: W - padX, y1: ya, y2: ya }));
+    }
+    svg._info = { fast: fast, slow: slow, avg: vals.reduce(function (a, b) { return a + b; }, 0) / vals.length, bars: bars, g: g, best: bars[bestIdx], worst: bars.filter(function (b) { return b.v === slow; })[0] };
+    return svg;
+  }
+  function fillDetailChart(r) {
+    var host = r.chartHost;
+    if (!host) return;
+    host.textContent = '';
+    var svg = paceChart(r, false);
+    if (!svg) { host.appendChild(el('div', 'pc-cap', 'Belum ada kilometer penuh yang selesai.')); return; }
+    host.appendChild(svg);
+    var i = svg._info, cap = el('div', 'pc-cap');
+    function km(b) { return b.from === b.to ? 'km ' + b.from : 'km ' + b.from + '–' + b.to; }
+    cap.innerHTML = 'Batang lebih tinggi = lebih cepat. Garis putus = rata-rata <b>' + fmtSec(i.avg) + '</b> /km · tercepat <b>' + fmtSec(i.fast) + '</b> (' + km(i.best) + ') · terlambat <b>' + fmtSec(i.slow) + '</b> (' + km(i.worst) + ')' +
+      (i.g > 1 ? '. Tiap batang = rata-rata ' + i.g + ' km.' : '.');
+    host.appendChild(cap);
+  }
+  function fillStrip(r) {
+    var host = r.stripHost;
+    if (!host) return;
+    host.textContent = '';
+    var svg = paceChart(r, true);
+    if (svg) { host.hidden = false; host.appendChild(svg); } else host.hidden = true;
+  }
+  function refreshCharts() { // putar ulang: perbarui grafik yang sedang tampil tanpa membangun ulang seluruh daftar
+    runners.forEach(function (r) {
+      if (r.stripHost && r.stripHost.isConnected) fillStrip(r);
+      if (r.chartHost && r.chartHost.isConnected) fillDetailChart(r);
+    });
+  }
+
+  function render() { renderList(); renderOrder(); renderLeaderboard(); }
   function renderList() {
     var list = $('list');
     list.textContent = '';
@@ -919,6 +1164,7 @@
                 statsEl.appendChild(oldEl);
       }
       row.appendChild(statsEl);
+      r.stripHost = el('div', 'pcmini'); r.stripHost.title = 'Pace per km (batang lebih tinggi = lebih cepat)'; row.appendChild(r.stripHost); fillStrip(r);
       if (hasRoute && r.prog) {
         row.appendChild(el('div', 'progress', r.prog.off > ROUTE_OFF ? 'Di luar rute' :
           'Rute: ' + (r.prog.along / 1000).toFixed(2) + ' / ' + (r.prog.total / 1000).toFixed(2) + ' km'));
@@ -1190,6 +1436,8 @@
         var a = tr[r.id] || [];
         r.points = a.map(function (q) { return { t: q[0] * 1000, lat: q[1], lon: q[2] }; });
         r.drawKey = null;
+        var sp = (d.splits || {})[r.id];
+        r.splits = sp ? sp.l : []; r.splitEnd = sp ? sp.e : 0;
       });
       liveEventId = d.event ? d.event.id : null;
       return d;
@@ -1213,6 +1461,7 @@
         r.status = x.status; r.message = x.message || ''; r.src = x.src; r.note = x.note || '';
         r.fetchedAt = x.fetchedAt; r.count = x.count; r.km = x.km || 0; r.last = x.last; r.pace = x.pace || null;
         if (x.last) pushPoint(r, x.last);
+        mergeSplits(r);
         draw(r);
       });
       if (effInterval() !== curEff) schedule();
@@ -1345,6 +1594,8 @@
         var r = { id: c.id, name: c.name, color: c.color, order: i, status: 'ended', message: 'Arsip event', km: c.km || 0, last: c.last || null,
           count: 0, points: [], trail: true, sum: { firstT: c.firstT, lastT: c.lastT, hourly: c.hourly || [] } };
         r.points = (d.tracks[c.id] || []).map(function (q) { return { t: q[0] * 1000, lat: q[1], lon: q[2] }; });
+        var sp = (d.splits || {})[c.id];
+        r.splits = sp ? sp.l : []; r.splitEnd = sp ? sp.e : 0;
         return r;
       });
       routeMeta = d.routes || [];
