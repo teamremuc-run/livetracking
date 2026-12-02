@@ -1016,7 +1016,7 @@
     return px;
   }
   function shareDraw(r, logo, mode) { // mode: 'transparent' | 'black'; lanskap ringkas 1200x630
-    var W = 1200, H = 630, c = document.createElement('canvas');
+    var W = 1200, H = 520, c = document.createElement('canvas');
     c.width = W; c.height = H;
     var g = c.getContext('2d'), st = shareStats(r);
     if (mode === 'black') { g.fillStyle = '#0f1012'; g.fillRect(0, 0, W, H); }
@@ -1024,7 +1024,7 @@
     var col = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#4da3ff';
     // Jejak pelari (kiri atas), tanpa kotak; rute GPX event sebagai garis redup
     var trail = r.points.map(function (p) { return [p.lat, p.lon]; });
-    var proj = shareProject([trail], { x: 60, y: 36, w: 520, h: 320 });
+    var proj = shareProject([trail], { x: 60, y: 34, w: 520, h: 300 });
     g.lineJoin = 'round'; g.lineCap = 'round';
     var rt = gpxOn ? primaryRoute() : null;
     if (rt) {
@@ -1041,8 +1041,8 @@
     path(); g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2.5; g.stroke();
     // Grafik pace per km (kiri bawah): batang lebih tinggi = lebih cepat
     var sp = r.splits || [], off = (r.splitEnd || sp.length) - sp.length;
-    var gx = 60, gw = 520, gBase = 566;
-    g.textAlign = 'left'; g.fillStyle = WH2; g.font = '600 20px ' + SH_FONT; g.fillText('PACE PER KM', gx, 394);
+    var gx = 60, gw = 520, gBase = 462; // sejajar dengan baris Pace rata-rata / Elev gain di kanan
+    g.textAlign = 'left'; g.fillStyle = WH2; g.font = '600 20px ' + SH_FONT; g.fillText('PACE PER KM', gx, 387);
     var bars = [], gr = Math.max(1, Math.ceil(sp.length / 24));
     for (var i = 0; i < sp.length; i += gr) {
       var it = sp.slice(i, i + gr).filter(function (v) { return v >= 120 && v <= 2400; });
@@ -1050,18 +1050,18 @@
     }
     var vals = bars.map(function (b) { return b.v; }).filter(function (v) { return v !== null; });
     if (!vals.length) {
-      g.textAlign = 'center'; g.fillStyle = WH2; g.font = '500 24px ' + SH_FONT; g.fillText('Belum ada km penuh', gx + gw / 2, 500);
+      g.textAlign = 'center'; g.fillStyle = WH2; g.font = '500 24px ' + SH_FONT; g.fillText('Belum ada km penuh', gx + gw / 2, 440);
     } else {
       var pm = Math.min.apply(null, vals), pM = Math.max.apply(null, vals), slot = gw / bars.length, bw = Math.min(56, slot * 0.72);
       var lblStep = Math.max(1, Math.ceil(bars.length / 12)), valOn = bw >= 34;
       bars.forEach(function (b, i) {
         var x = gx + slot * i + (slot - bw) / 2;
         if (b.v !== null) {
-          var h = pM > pm ? 40 + 90 * (pM - b.v) / (pM - pm) : 100;
+          var h = pM > pm ? 22 + 36 * (pM - b.v) / (pM - pm) : 44;
           g.fillStyle = col; shRound(g, x, gBase - h, bw, h, Math.min(6, bw / 3)); g.fill();
           if (valOn) { g.textAlign = 'center'; g.fillStyle = WH; g.font = '600 ' + (bw >= 44 ? 20 : 17) + 'px ' + SH_FONT; g.fillText(fmtSec(b.v), x + bw / 2, gBase - h - 8); }
         }
-        if (i % lblStep === 0) { g.textAlign = 'center'; g.fillStyle = WH2; g.font = '500 18px ' + SH_FONT; g.fillText(String(b.km), x + bw / 2, gBase + 22); }
+        if (i % lblStep === 0) { g.textAlign = 'center'; g.fillStyle = WH2; g.font = '500 18px ' + SH_FONT; g.fillText(String(b.km), x + bw / 2, gBase + 20); }
       });
     }
     // Kolom kanan: logo kecil, event/tanggal, empat angka utama (2x2)
@@ -1083,7 +1083,7 @@
       { label: 'PACE RATA-RATA', val: st.pace, unit: st.pace === '-' ? '' : '/km' },
       { label: 'ELEV GAIN', val: st.elev === null ? '-' : (st.elevEst ? '~' : '') + Math.round(st.elev), unit: st.elev === null ? '' : 'm' }
     ];
-    g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(cxm - 200, 345, 400, 2); g.fillRect(cxm - 1, 185, 2, 340);
+    g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(cxm - 200, 345, 400, 2); g.fillRect(cxm - 1, 185, 2, 300);
     cells.forEach(function (k, i) {
       var mx = cxm + (i % 2 ? 100 : -100), top = i < 2 ? 190 : 365, cwid = 190;
       g.textAlign = 'center'; g.fillStyle = WH2; g.font = '600 20px ' + SH_FONT; g.fillText(k.label, mx, top + 22);
