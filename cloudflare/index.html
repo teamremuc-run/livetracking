@@ -1015,36 +1015,19 @@
     while (px > 20) { g.font = weight + ' ' + px + 'px ' + SH_FONT; if (g.measureText(text).width <= maxW) break; px -= 2; }
     return px;
   }
-  function shareDraw(r, logo) {
-    var W = 1080, H = 1350, c = document.createElement('canvas');
+  function shareDraw(r, logo, mode) { // mode: 'transparent' | 'black'; lanskap ringkas 1200x630
+    var W = 1200, H = 630, c = document.createElement('canvas');
     c.width = W; c.height = H;
-    var g = c.getContext('2d'), st = shareStats(r); // kanvas dibiarkan transparan (tanpa latar)
-    // Spanduk logo TEAM REMUC (bagian tengah logo, sisi atas dan bawah dipotong)
-    if (logo && logo.width) {
-      var lw = 240, lh = Math.round(lw * logo.height / logo.width); // logo kecil, latar transparan
-      g.drawImage(logo, (W - lw) / 2, 80 + (140 - lh) / 2, lw, lh);
-    } else {
-      g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '800 56px ' + SH_FONT; g.fillText('TEAM REMUC', W / 2, 150);
-    }
-    // Nama pelari + event + tanggal
-    g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-    var nm = r.name || 'Pelari', px = shFit(g, nm, 700, 76, 960);
-    g.fillStyle = '#ffffff'; g.font = '700 ' + px + 'px ' + SH_FONT; g.fillText(nm, W / 2, 372);
-    var sub = [];
-    var en = shareEventName(); if (en) sub.push(en);
-    if (st.t0) sub.push(new Date(st.t0).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }));
-    if (sub.length) { var spx = shFit(g, sub.join(' · '), 500, 30, 960); g.fillStyle = '#9aa0a8'; g.font = '500 ' + spx + 'px ' + SH_FONT; g.fillText(sub.join(' · '), W / 2, 420); }
-    // Kartu peta: rute GPX event (redup) dan jejak pelari
-    var cx = 60, cy = 458, cw = 960, ch = 580;
-    shRound(g, cx, cy, cw, ch, 28); // kartu peta tanpa isi, hanya garis tepi
-    g.lineWidth = 2; g.strokeStyle = '#4a4f57'; g.stroke();
+    var g = c.getContext('2d'), st = shareStats(r);
+    if (mode === 'black') { g.fillStyle = '#0f1012'; g.fillRect(0, 0, W, H); }
+    var WH = '#ffffff', WH2 = 'rgba(255,255,255,.78)';
+    // Jejak pelari (kiri), tanpa kotak; rute GPX event sebagai garis redup
     var trail = r.points.map(function (p) { return [p.lat, p.lon]; });
-    var proj = shareProject([trail], { x: cx + 56, y: cy + 56, w: cw - 112, h: ch - 112 });
-    g.save(); shRound(g, cx, cy, cw, ch, 28); g.clip();
+    var proj = shareProject([trail], { x: 60, y: 60, w: 520, h: 510 });
     g.lineJoin = 'round'; g.lineCap = 'round';
     var rt = gpxOn ? primaryRoute() : null;
     if (rt) {
-      g.strokeStyle = '#3b4048'; g.lineWidth = 7;
+      g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 6;
       rt.segs.forEach(function (s) {
         g.beginPath();
         s.forEach(function (q, i) { var o = proj(q[0], q[1]); if (i) g.lineTo(o.x, o.y); else g.moveTo(o.x, o.y); });
@@ -1053,32 +1036,39 @@
     }
     function path() { g.beginPath(); trail.forEach(function (q, i) { var o = proj(q[0], q[1]); if (i) g.lineTo(o.x, o.y); else g.moveTo(o.x, o.y); }); }
     var col = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#4da3ff';
-    path(); g.strokeStyle = col; g.globalAlpha = 0.22; g.lineWidth = 22; g.stroke();
-    g.globalAlpha = 1; path(); g.strokeStyle = col; g.lineWidth = 8; g.stroke();
-    path(); g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 2.5; g.stroke();
-    g.restore(); // tanpa penanda titik start/finish
-    // Tiga angka utama
-    var cols = [
+    path(); g.strokeStyle = col; g.globalAlpha = 0.22; g.lineWidth = 20; g.stroke();
+    g.globalAlpha = 1; path(); g.strokeStyle = col; g.lineWidth = 7; g.stroke();
+    path(); g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2.5; g.stroke();
+    // Kolom kanan: logo kecil, event/tanggal, tiga angka utama
+    var cxm = 900;
+    g.textBaseline = 'alphabetic'; g.textAlign = 'center';
+    if (logo && logo.width) {
+      var lw = 250, lh = Math.round(lw * logo.height / logo.width);
+      g.drawImage(logo, cxm - lw / 2, 46, lw, lh);
+    } else {
+      g.fillStyle = WH; g.font = '800 44px ' + SH_FONT; g.fillText('TEAM REMUC', cxm, 90);
+    }
+    var sub = [];
+    var en = shareEventName(); if (en) sub.push(en);
+    if (st.t0) sub.push(new Date(st.t0).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }));
+    if (sub.length) { var spx = shFit(g, sub.join(' · '), 500, 26, 500); g.fillStyle = WH2; g.font = '500 ' + spx + 'px ' + SH_FONT; g.fillText(sub.join(' · '), cxm, 158); }
+    var rows = [
       { label: 'JARAK', val: st.km.toFixed(2), unit: 'km' },
       { label: 'PACE RATA-RATA', val: st.pace, unit: st.pace === '-' ? '' : '/km' },
       { label: 'WAKTU', val: fmtHMS(st.dur), unit: '' }
     ];
-    var colW = 320;
-    cols.forEach(function (k, i) {
-      var mx = 60 + colW * i + colW / 2;
-      g.textAlign = 'center';
-      g.fillStyle = '#8b9199'; g.font = '600 24px ' + SH_FONT; g.fillText(k.label, mx, 1100);
-      var uw = 0, upx = 34;
+    rows.forEach(function (k, i) {
+      var top = 205 + i * 130;
+      if (i) { g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(cxm - 200, top - 8, 400, 2); }
+      g.textAlign = 'center'; g.fillStyle = WH2; g.font = '600 22px ' + SH_FONT; g.fillText(k.label, cxm, top + 24);
+      var uw = 0, upx = 32;
       if (k.unit) { g.font = '600 ' + upx + 'px ' + SH_FONT; uw = g.measureText(k.unit).width + 8; }
-      var vpx = shFit(g, k.val, 700, 92, colW - 24 - uw);
+      var vpx = shFit(g, k.val, 700, 84, 500 - uw);
       g.font = '700 ' + vpx + 'px ' + SH_FONT;
-      var vw = g.measureText(k.val).width, x0 = mx - (vw + uw) / 2;
-      g.textAlign = 'left'; g.fillStyle = '#ffffff'; g.fillText(k.val, x0, 1190);
-      if (k.unit) { g.font = '600 ' + upx + 'px ' + SH_FONT; g.fillStyle = '#9aa0a8'; g.fillText(k.unit, x0 + vw + 8, 1190); }
-      if (i) { g.fillStyle = '#2a2d33'; g.fillRect(60 + colW * i - 1, 1068, 2, 144); }
+      var vw = g.measureText(k.val).width, x0 = cxm - (vw + uw) / 2;
+      g.textAlign = 'left'; g.fillStyle = WH; g.fillText(k.val, x0, top + 100);
+      if (k.unit) { g.font = '600 ' + upx + 'px ' + SH_FONT; g.fillStyle = WH2; g.fillText(k.unit, x0 + vw + 8, top + 100); }
     });
-    g.textAlign = 'center'; g.fillStyle = '#5f656d'; g.font = '500 24px ' + SH_FONT;
-    g.fillText('TEAM REMUC · feel the pain later, on purpose', W / 2, 1296);
     return c;
   }
   var shareLogoP = null;
@@ -1088,9 +1078,9 @@
     shareLogoP = new Promise(function (res) {
       if (!src) { res(null); return; }
       var im = new Image();
-      im.onload = function () { // buang latar gelap: kecerahan piksel -> alpha; potong rapat ke teks logo
+      im.onload = function () { // buang latar gelap (kecerahan -> alpha); potong ke kotak TEAMREMUC saja
         try {
-          var sx = Math.round(im.naturalWidth * 0.135), sy = Math.round(im.naturalHeight * 0.285), sw = Math.round(im.naturalWidth * 0.73), sh = Math.round(im.naturalHeight * 0.43);
+          var sx = Math.round(im.naturalWidth * 0.135), sy = Math.round(im.naturalHeight * 0.36), sw = Math.round(im.naturalWidth * 0.70), sh = Math.round(im.naturalHeight * 0.275);
           var cv = document.createElement('canvas'); cv.width = sw; cv.height = sh;
           var cg = cv.getContext('2d'); cg.drawImage(im, sx, sy, sw, sh, 0, 0, sw, sh);
           var d = cg.getImageData(0, 0, sw, sh), a = d.data;
@@ -1107,37 +1097,49 @@
     return shareLogoP;
   }
   var shUrl = null;
-  function shareDialog(r, st, blob) {
+  var SH_CHECK = 'repeating-conic-gradient(#3a3d42 0 25%, #2c2f34 0 50%) 0 0 / 24px 24px';
+  function shareDialog(r, st, blobs) { // blobs: { transparent: Blob, black: Blob }
     var dlg = $('sharedlg');
     if (!dlg) {
       dlg = el('dialog'); dlg.id = 'sharedlg'; document.body.appendChild(dlg);
       dlg.addEventListener('close', function () { if (shUrl) { URL.revokeObjectURL(shUrl); shUrl = null; } });
       dlg.addEventListener('click', function (ev) { if (ev.target === dlg) dlg.close(); });
     }
-    if (shUrl) URL.revokeObjectURL(shUrl);
-    shUrl = URL.createObjectURL(blob);
-    var fname = 'remuc-' + ((r.name || 'pelari').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pelari') + '-' + st.km.toFixed(1) + 'km.png';
+    var base = 'remuc-' + ((r.name || 'pelari').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pelari') + '-' + st.km.toFixed(1) + 'km';
     var text = (r.name || 'Pelari') + ' · ' + st.km.toFixed(2) + ' km · ' + st.pace + ' /km · ' + fmtHMS(st.dur) + ' #TEAMREMUC';
-    var file = null;
-    try { file = new File([blob], fname, { type: 'image/png' }); } catch (e) { file = null; }
-    var canShare = !!(file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] }));
+    var mode = 'transparent', file = null, fname = '';
     dlg.textContent = '';
-    var img = el('img', 'sh-img'); img.src = shUrl; img.alt = 'Hasil lari ' + (r.name || '');
+    var img = el('img', 'sh-img'); img.alt = 'Hasil lari ' + (r.name || '');
     var bar = el('div', 'sh-bar');
-    if (canShare) {
-      var b1 = el('button', 'pri', 'Bagikan'); b1.type = 'button';
-      b1.addEventListener('click', function () {
-        navigator.share({ files: [file], title: 'Hasil lari ' + (r.name || ''), text: text }).catch(function (e) { if (e && e.name !== 'AbortError') toast('Gagal membagikan: ' + e.message); });
-      });
-      bar.appendChild(b1);
-    }
-    var b2 = el('button', canShare ? '' : 'pri', 'Unduh gambar'); b2.type = 'button';
+    var tabs = el('div', 'sh-bar');
+    var bT = el('button', 'pri', 'Transparan'); bT.type = 'button';
+    var bB = el('button', '', 'Latar hitam'); bB.type = 'button';
+    tabs.appendChild(bT); tabs.appendChild(bB);
+    var b1 = el('button', 'pri', 'Bagikan'); b1.type = 'button';
+    b1.addEventListener('click', function () {
+      navigator.share({ files: [file], title: 'Hasil lari ' + (r.name || ''), text: text }).catch(function (e) { if (e && e.name !== 'AbortError') toast('Gagal membagikan: ' + e.message); });
+    });
+    var b2 = el('button', '', 'Unduh gambar'); b2.type = 'button';
     b2.addEventListener('click', function () {
       var a = el('a'); a.href = shUrl; a.download = fname; document.body.appendChild(a); a.click(); a.remove();
     });
     var b3 = el('button', '', 'Tutup'); b3.type = 'button'; b3.addEventListener('click', function () { dlg.close(); });
-    bar.appendChild(b2); bar.appendChild(b3);
-    dlg.appendChild(img); dlg.appendChild(bar);
+    function show(m) {
+      mode = m;
+      if (shUrl) URL.revokeObjectURL(shUrl);
+      shUrl = URL.createObjectURL(blobs[m]);
+      fname = base + (m === 'transparent' ? '-transparan' : '-hitam') + '.png';
+      file = null; try { file = new File([blobs[m]], fname, { type: 'image/png' }); } catch (e) { file = null; }
+      var canShare = !!(file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] }));
+      b1.hidden = !canShare; b2.className = canShare ? '' : 'pri';
+      img.src = shUrl; img.style.background = m === 'transparent' ? SH_CHECK : '#0f1012';
+      bT.className = m === 'transparent' ? 'pri' : ''; bB.className = m === 'black' ? 'pri' : '';
+    }
+    bT.addEventListener('click', function () { show('transparent'); });
+    bB.addEventListener('click', function () { show('black'); });
+    bar.appendChild(b1); bar.appendChild(b2); bar.appendChild(b3);
+    dlg.appendChild(img); dlg.appendChild(tabs); dlg.appendChild(bar);
+    show(mode);
     if (!dlg.open) dlg.showModal();
   }
   async function shareRun(r) {
@@ -1151,10 +1153,10 @@
     } catch (e) { /* font cadangan dipakai */ }
     try {
       var logo = await shareLogo();
-      var c = shareDraw(r, logo);
-      var blob = await new Promise(function (res) { c.toBlob(res, 'image/png'); });
-      if (!blob) { toast('Gagal membuat gambar'); return; }
-      shareDialog(r, st, blob);
+      var toBlob = function (m) { return new Promise(function (res) { shareDraw(r, logo, m).toBlob(res, 'image/png'); }); };
+      var blobs = { transparent: await toBlob('transparent'), black: await toBlob('black') };
+      if (!blobs.transparent || !blobs.black) { toast('Gagal membuat gambar'); return; }
+      shareDialog(r, st, blobs);
     } catch (e) { toast('Gagal membuat gambar: ' + e.message); }
   }
 
