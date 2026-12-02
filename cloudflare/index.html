@@ -992,7 +992,7 @@
     var t1 = r.sum && r.sum.lastT ? r.sum.lastT : (last && last.t ? last.t : (p.length ? p[p.length - 1].t : 0));
     var dur = t1 > t0 ? t1 - t0 : 0;
     var pace = r.pace && r.pace.avg ? fmtSec(r.pace.avg) : (dur && km > 0.05 ? fmtSec(dur / 1000 / km) : '-');
-    return { km: km, dur: dur, pace: pace, t0: t0 };
+    return { km: km, dur: dur, pace: pace, t0: t0, elev: typeof r.elev === 'number' ? r.elev : null };
   }
   function shareProject(lines, box) { // lines: [[[lat,lon],...],...] -> fungsi (lat,lon) => {x,y}; skala sama di kedua sumbu
     var minLa = 90, maxLa = -90, minLo = 180, maxLo = -180;
@@ -1021,9 +1021,10 @@
     var g = c.getContext('2d'), st = shareStats(r);
     if (mode === 'black') { g.fillStyle = '#0f1012'; g.fillRect(0, 0, W, H); }
     var WH = '#ffffff', WH2 = 'rgba(255,255,255,.78)';
-    // Jejak pelari (kiri), tanpa kotak; rute GPX event sebagai garis redup
+    var col = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#4da3ff';
+    // Jejak pelari (kiri atas), tanpa kotak; rute GPX event sebagai garis redup
     var trail = r.points.map(function (p) { return [p.lat, p.lon]; });
-    var proj = shareProject([trail], { x: 60, y: 60, w: 520, h: 510 });
+    var proj = shareProject([trail], { x: 60, y: 36, w: 520, h: 320 });
     g.lineJoin = 'round'; g.lineCap = 'round';
     var rt = gpxOn ? primaryRoute() : null;
     if (rt) {
@@ -1035,39 +1036,64 @@
       });
     }
     function path() { g.beginPath(); trail.forEach(function (q, i) { var o = proj(q[0], q[1]); if (i) g.lineTo(o.x, o.y); else g.moveTo(o.x, o.y); }); }
-    var col = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#4da3ff';
     path(); g.strokeStyle = col; g.globalAlpha = 0.22; g.lineWidth = 20; g.stroke();
     g.globalAlpha = 1; path(); g.strokeStyle = col; g.lineWidth = 7; g.stroke();
     path(); g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2.5; g.stroke();
-    // Kolom kanan: logo kecil, event/tanggal, tiga angka utama
+    // Grafik pace per km (kiri bawah): batang lebih tinggi = lebih cepat
+    var sp = r.splits || [], off = (r.splitEnd || sp.length) - sp.length;
+    var gx = 60, gw = 520, gBase = 566;
+    g.textAlign = 'left'; g.fillStyle = WH2; g.font = '600 20px ' + SH_FONT; g.fillText('PACE PER KM', gx, 394);
+    var bars = [], gr = Math.max(1, Math.ceil(sp.length / 24));
+    for (var i = 0; i < sp.length; i += gr) {
+      var it = sp.slice(i, i + gr).filter(function (v) { return v >= 120 && v <= 2400; });
+      bars.push({ v: it.length ? it.reduce(function (a, b) { return a + b; }, 0) / it.length : null, km: off + i + 1 });
+    }
+    var vals = bars.map(function (b) { return b.v; }).filter(function (v) { return v !== null; });
+    if (!vals.length) {
+      g.textAlign = 'center'; g.fillStyle = WH2; g.font = '500 24px ' + SH_FONT; g.fillText('Belum ada km penuh', gx + gw / 2, 500);
+    } else {
+      var pm = Math.min.apply(null, vals), pM = Math.max.apply(null, vals), slot = gw / bars.length, bw = Math.min(56, slot * 0.72);
+      var lblStep = Math.max(1, Math.ceil(bars.length / 12)), valOn = bw >= 34;
+      bars.forEach(function (b, i) {
+        var x = gx + slot * i + (slot - bw) / 2;
+        if (b.v !== null) {
+          var h = pM > pm ? 40 + 90 * (pM - b.v) / (pM - pm) : 100;
+          g.fillStyle = col; shRound(g, x, gBase - h, bw, h, Math.min(6, bw / 3)); g.fill();
+          if (valOn) { g.textAlign = 'center'; g.fillStyle = WH; g.font = '600 ' + (bw >= 44 ? 20 : 17) + 'px ' + SH_FONT; g.fillText(fmtSec(b.v), x + bw / 2, gBase - h - 8); }
+        }
+        if (i % lblStep === 0) { g.textAlign = 'center'; g.fillStyle = WH2; g.font = '500 18px ' + SH_FONT; g.fillText(String(b.km), x + bw / 2, gBase + 22); }
+      });
+    }
+    // Kolom kanan: logo kecil, event/tanggal, empat angka utama (2x2)
     var cxm = 900;
     g.textBaseline = 'alphabetic'; g.textAlign = 'center';
     if (logo && logo.width) {
-      var lw = 250, lh = Math.round(lw * logo.height / logo.width);
-      g.drawImage(logo, cxm - lw / 2, 46, lw, lh);
+      var lw = 190, lh = Math.round(lw * logo.height / logo.width);
+      g.drawImage(logo, cxm - lw / 2, 50, lw, lh);
     } else {
-      g.fillStyle = WH; g.font = '800 44px ' + SH_FONT; g.fillText('TEAM REMUC', cxm, 90);
+      g.fillStyle = WH; g.font = '800 36px ' + SH_FONT; g.fillText('TEAM REMUC', cxm, 86);
     }
     var sub = [];
     var en = shareEventName(); if (en) sub.push(en);
     if (st.t0) sub.push(new Date(st.t0).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }));
-    if (sub.length) { var spx = shFit(g, sub.join(' · '), 500, 26, 500); g.fillStyle = WH2; g.font = '500 ' + spx + 'px ' + SH_FONT; g.fillText(sub.join(' · '), cxm, 158); }
-    var rows = [
+    if (sub.length) { var spx = shFit(g, sub.join(' · '), 500, 24, 500); g.fillStyle = WH2; g.font = '500 ' + spx + 'px ' + SH_FONT; g.fillText(sub.join(' · '), cxm, 140); }
+    var cells = [
       { label: 'JARAK', val: st.km.toFixed(2), unit: 'km' },
+      { label: 'WAKTU', val: fmtHMS(st.dur), unit: '' },
       { label: 'PACE RATA-RATA', val: st.pace, unit: st.pace === '-' ? '' : '/km' },
-      { label: 'WAKTU', val: fmtHMS(st.dur), unit: '' }
+      { label: 'ELEV GAIN', val: st.elev === null ? '-' : String(Math.round(st.elev)), unit: st.elev === null ? '' : 'm' }
     ];
-    rows.forEach(function (k, i) {
-      var top = 205 + i * 130;
-      if (i) { g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(cxm - 200, top - 8, 400, 2); }
-      g.textAlign = 'center'; g.fillStyle = WH2; g.font = '600 22px ' + SH_FONT; g.fillText(k.label, cxm, top + 24);
-      var uw = 0, upx = 32;
-      if (k.unit) { g.font = '600 ' + upx + 'px ' + SH_FONT; uw = g.measureText(k.unit).width + 8; }
-      var vpx = shFit(g, k.val, 700, 84, 500 - uw);
+    g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(cxm - 200, 345, 400, 2); g.fillRect(cxm - 1, 185, 2, 340);
+    cells.forEach(function (k, i) {
+      var mx = cxm + (i % 2 ? 100 : -100), top = i < 2 ? 190 : 365, cwid = 190;
+      g.textAlign = 'center'; g.fillStyle = WH2; g.font = '600 20px ' + SH_FONT; g.fillText(k.label, mx, top + 22);
+      var uw = 0, upx = 28;
+      if (k.unit) { g.font = '600 ' + upx + 'px ' + SH_FONT; uw = g.measureText(k.unit).width + 6; }
+      var vpx = shFit(g, k.val, 700, 66, cwid - uw);
       g.font = '700 ' + vpx + 'px ' + SH_FONT;
-      var vw = g.measureText(k.val).width, x0 = cxm - (vw + uw) / 2;
-      g.textAlign = 'left'; g.fillStyle = WH; g.fillText(k.val, x0, top + 100);
-      if (k.unit) { g.font = '600 ' + upx + 'px ' + SH_FONT; g.fillStyle = WH2; g.fillText(k.unit, x0 + vw + 8, top + 100); }
+      var vw = g.measureText(k.val).width, x0 = mx - (vw + uw) / 2;
+      g.textAlign = 'left'; g.fillStyle = WH; g.fillText(k.val, x0, top + 96);
+      if (k.unit) { g.font = '600 ' + upx + 'px ' + SH_FONT; g.fillStyle = WH2; g.fillText(k.unit, x0 + vw + 6, top + 96); }
     });
     return c;
   }
@@ -1080,7 +1106,7 @@
       var im = new Image();
       im.onload = function () { // buang latar gelap (kecerahan -> alpha); potong ke kotak TEAMREMUC saja
         try {
-          var sx = Math.round(im.naturalWidth * 0.135), sy = Math.round(im.naturalHeight * 0.36), sw = Math.round(im.naturalWidth * 0.70), sh = Math.round(im.naturalHeight * 0.275);
+          var sx = Math.round(im.naturalWidth * 0.12), sy = Math.round(im.naturalHeight * 0.36), sw = Math.round(im.naturalWidth * 0.76), sh = Math.round(im.naturalHeight * 0.275);
           var cv = document.createElement('canvas'); cv.width = sw; cv.height = sh;
           var cg = cv.getContext('2d'); cg.drawImage(im, sx, sy, sw, sh, 0, 0, sw, sh);
           var d = cg.getImageData(0, 0, sw, sh), a = d.data;
@@ -1151,6 +1177,13 @@
         new Promise(function (res) { setTimeout(res, 1500); })
       ]);
     } catch (e) { /* font cadangan dipakai */ }
+    try { // saat live: ambil pace per km dan elev gain terbaru dari server
+      var eid = viewing ? null : (eventInfo && eventInfo.id);
+      if (eid) {
+        var td = await api('/api/tracks?event=' + encodeURIComponent(eid)), tsp = (td.splits || {})[r.id];
+        if (tsp) { r.splits = tsp.l; r.splitEnd = tsp.e; r.elev = typeof tsp.g === 'number' ? tsp.g : null; }
+      }
+    } catch (e) { /* pakai data yang sudah dimuat */ }
     try {
       var logo = await shareLogo();
       var toBlob = function (m) { return new Promise(function (res) { shareDraw(r, logo, m).toBlob(res, 'image/png'); }); };
@@ -1706,7 +1739,7 @@
         r.points = a.map(function (q) { return { t: q[0] * 1000, lat: q[1], lon: q[2] }; });
         r.drawKey = null;
         var sp = (d.splits || {})[r.id];
-        r.splits = sp ? sp.l : []; r.splitEnd = sp ? sp.e : 0;
+        r.splits = sp ? sp.l : []; r.splitEnd = sp ? sp.e : 0; r.elev = sp && typeof sp.g === 'number' ? sp.g : null;
       });
       liveEventId = d.event ? d.event.id : null;
       return d;
@@ -1864,7 +1897,7 @@
           count: 0, points: [], trail: true, sum: { firstT: c.firstT, lastT: c.lastT, hourly: c.hourly || [] } };
         r.points = (d.tracks[c.id] || []).map(function (q) { return { t: q[0] * 1000, lat: q[1], lon: q[2] }; });
         var sp = (d.splits || {})[c.id];
-        r.splits = sp ? sp.l : []; r.splitEnd = sp ? sp.e : 0;
+        r.splits = sp ? sp.l : []; r.splitEnd = sp ? sp.e : 0; r.elev = sp && typeof sp.g === 'number' ? sp.g : null;
         return r;
       });
       routeMeta = d.routes || [];
