@@ -1021,14 +1021,11 @@
     var g = c.getContext('2d'), st = shareStats(r), BG = '#0f1012';
     g.fillStyle = BG; g.fillRect(0, 0, W, H);
     // Spanduk logo TEAM REMUC (bagian tengah logo, sisi atas dan bawah dipotong)
-    if (logo && logo.naturalWidth) {
-      var nw = logo.naturalWidth, nh = logo.naturalHeight;
-      g.drawImage(logo, 0, nh * 0.273, nw, nh * 0.454, 0, 0, W, 294);
-      var fade = g.createLinearGradient(0, 230, 0, 294);
-      fade.addColorStop(0, 'rgba(15,16,18,0)'); fade.addColorStop(1, BG);
-      g.fillStyle = fade; g.fillRect(0, 230, W, 64);
+    if (logo && logo.width) {
+      var lw = 380, lh = Math.round(lw * logo.height / logo.width); // logo kecil, latar transparan
+      g.drawImage(logo, (W - lw) / 2, 62 + (160 - lh) / 2, lw, lh);
     } else {
-      g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '800 96px ' + SH_FONT; g.fillText('TEAM REMUC', W / 2, 190);
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '800 56px ' + SH_FONT; g.fillText('TEAM REMUC', W / 2, 150);
     }
     // Nama pelari + event + tanggal
     g.textAlign = 'center'; g.textBaseline = 'alphabetic';
@@ -1060,17 +1057,7 @@
     path(); g.strokeStyle = col; g.globalAlpha = 0.22; g.lineWidth = 22; g.stroke();
     g.globalAlpha = 1; path(); g.strokeStyle = col; g.lineWidth = 8; g.stroke();
     path(); g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 2.5; g.stroke();
-    var a = proj(trail[0][0], trail[0][1]), z = proj(trail[trail.length - 1][0], trail[trail.length - 1][1]);
-    g.beginPath(); g.arc(a.x, a.y, 15, 0, 6.2832); g.fillStyle = '#2ecc71'; g.fill(); g.lineWidth = 5; g.strokeStyle = '#16181c'; g.stroke();
-    g.beginPath(); g.arc(z.x, z.y, 17, 0, 6.2832); g.fillStyle = '#ffffff'; g.fill(); g.lineWidth = 7; g.strokeStyle = col; g.stroke();
-    g.restore();
-    // Keterangan penanda
-    var done = !!viewing || r.status === 'ended';
-    g.textAlign = 'left'; g.font = '500 24px ' + SH_FONT; g.fillStyle = '#8b9199';
-    g.beginPath(); g.arc(cx + 38, cy + ch - 34, 9, 0, 6.2832); g.fillStyle = '#2ecc71'; g.fill();
-    g.fillStyle = '#8b9199'; g.fillText('Start', cx + 58, cy + ch - 26);
-    g.beginPath(); g.arc(cx + 168, cy + ch - 34, 9, 0, 6.2832); g.fillStyle = '#ffffff'; g.fill();
-    g.fillStyle = '#8b9199'; g.fillText(done ? 'Finish' : 'Posisi terakhir', cx + 188, cy + ch - 26);
+    g.restore(); // tanpa penanda titik start/finish
     // Tiga angka utama
     var cols = [
       { label: 'JARAK', val: st.km.toFixed(2), unit: 'km' },
@@ -1101,7 +1088,22 @@
     var src = document.querySelector('.brand .logo');
     shareLogoP = new Promise(function (res) {
       if (!src) { res(null); return; }
-      var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { res(null); }; im.src = src.src;
+      var im = new Image();
+      im.onload = function () { // buang latar gelap: kecerahan piksel -> alpha; potong rapat ke teks logo
+        try {
+          var sx = Math.round(im.naturalWidth * 0.135), sy = Math.round(im.naturalHeight * 0.285), sw = Math.round(im.naturalWidth * 0.73), sh = Math.round(im.naturalHeight * 0.43);
+          var cv = document.createElement('canvas'); cv.width = sw; cv.height = sh;
+          var cg = cv.getContext('2d'); cg.drawImage(im, sx, sy, sw, sh, 0, 0, sw, sh);
+          var d = cg.getImageData(0, 0, sw, sh), a = d.data;
+          for (var i = 0; i < a.length; i += 4) {
+            var L = 0.299 * a[i] + 0.587 * a[i + 1] + 0.114 * a[i + 2], t = (L - 75) / 90;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            a[i] = a[i + 1] = a[i + 2] = 255; a[i + 3] = Math.round(t * t * (3 - 2 * t) * 255);
+          }
+          cg.putImageData(d, 0, 0); res(cv);
+        } catch (e) { res(null); }
+      };
+      im.onerror = function () { res(null); }; im.src = src.src;
     });
     return shareLogoP;
   }
