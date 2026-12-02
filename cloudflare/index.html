@@ -1018,12 +1018,11 @@
   function shareDraw(r, logo) {
     var W = 1080, H = 1350, c = document.createElement('canvas');
     c.width = W; c.height = H;
-    var g = c.getContext('2d'), st = shareStats(r), BG = '#0f1012';
-    g.fillStyle = BG; g.fillRect(0, 0, W, H);
+    var g = c.getContext('2d'), st = shareStats(r); // kanvas dibiarkan transparan (tanpa latar)
     // Spanduk logo TEAM REMUC (bagian tengah logo, sisi atas dan bawah dipotong)
     if (logo && logo.width) {
-      var lw = 380, lh = Math.round(lw * logo.height / logo.width); // logo kecil, latar transparan
-      g.drawImage(logo, (W - lw) / 2, 62 + (160 - lh) / 2, lw, lh);
+      var lw = 240, lh = Math.round(lw * logo.height / logo.width); // logo kecil, latar transparan
+      g.drawImage(logo, (W - lw) / 2, 80 + (140 - lh) / 2, lw, lh);
     } else {
       g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '800 56px ' + SH_FONT; g.fillText('TEAM REMUC', W / 2, 150);
     }
@@ -1037,8 +1036,8 @@
     if (sub.length) { var spx = shFit(g, sub.join(' · '), 500, 30, 960); g.fillStyle = '#9aa0a8'; g.font = '500 ' + spx + 'px ' + SH_FONT; g.fillText(sub.join(' · '), W / 2, 420); }
     // Kartu peta: rute GPX event (redup) dan jejak pelari
     var cx = 60, cy = 458, cw = 960, ch = 580;
-    shRound(g, cx, cy, cw, ch, 28); g.fillStyle = '#16181c'; g.fill();
-    g.lineWidth = 2; g.strokeStyle = '#262a30'; g.stroke();
+    shRound(g, cx, cy, cw, ch, 28); // kartu peta tanpa isi, hanya garis tepi
+    g.lineWidth = 2; g.strokeStyle = '#4a4f57'; g.stroke();
     var trail = r.points.map(function (p) { return [p.lat, p.lon]; });
     var proj = shareProject([trail], { x: cx + 56, y: cy + 56, w: cw - 112, h: ch - 112 });
     g.save(); shRound(g, cx, cy, cw, ch, 28); g.clip();
