@@ -992,7 +992,7 @@
     var t1 = r.sum && r.sum.lastT ? r.sum.lastT : (last && last.t ? last.t : (p.length ? p[p.length - 1].t : 0));
     var dur = t1 > t0 ? t1 - t0 : 0;
     var pace = r.pace && r.pace.avg ? fmtSec(r.pace.avg) : (dur && km > 0.05 ? fmtSec(dur / 1000 / km) : '-');
-    return { km: km, dur: dur, pace: pace, t0: t0, elev: typeof r.elev === 'number' ? r.elev : null };
+    return { km: km, dur: dur, pace: pace, t0: t0, elev: typeof r.elev === 'number' ? r.elev : null, elevEst: !!r.elevEst };
   }
   function shareProject(lines, box) { // lines: [[[lat,lon],...],...] -> fungsi (lat,lon) => {x,y}; skala sama di kedua sumbu
     var minLa = 90, maxLa = -90, minLo = 180, maxLo = -180;
@@ -1081,7 +1081,7 @@
       { label: 'JARAK', val: st.km.toFixed(2), unit: 'km' },
       { label: 'WAKTU', val: fmtHMS(st.dur), unit: '' },
       { label: 'PACE RATA-RATA', val: st.pace, unit: st.pace === '-' ? '' : '/km' },
-      { label: 'ELEV GAIN', val: st.elev === null ? '-' : String(Math.round(st.elev)), unit: st.elev === null ? '' : 'm' }
+      { label: 'ELEV GAIN', val: st.elev === null ? '-' : (st.elevEst ? '~' : '') + Math.round(st.elev), unit: st.elev === null ? '' : 'm' }
     ];
     g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(cxm - 200, 345, 400, 2); g.fillRect(cxm - 1, 185, 2, 340);
     cells.forEach(function (k, i) {
@@ -1181,7 +1181,7 @@
       var eid = viewing ? null : (eventInfo && eventInfo.id);
       if (eid) {
         var td = await api('/api/tracks?event=' + encodeURIComponent(eid)), tsp = (td.splits || {})[r.id];
-        if (tsp) { r.splits = tsp.l; r.splitEnd = tsp.e; r.elev = typeof tsp.g === 'number' ? tsp.g : null; }
+        if (tsp) { r.splits = tsp.l; r.splitEnd = tsp.e; r.elev = typeof tsp.g === 'number' ? tsp.g : null; r.elevEst = !!tsp.ge; }
       }
     } catch (e) { /* pakai data yang sudah dimuat */ }
     try {
@@ -1739,7 +1739,7 @@
         r.points = a.map(function (q) { return { t: q[0] * 1000, lat: q[1], lon: q[2] }; });
         r.drawKey = null;
         var sp = (d.splits || {})[r.id];
-        r.splits = sp ? sp.l : []; r.splitEnd = sp ? sp.e : 0; r.elev = sp && typeof sp.g === 'number' ? sp.g : null;
+        r.splits = sp ? sp.l : []; r.splitEnd = sp ? sp.e : 0; r.elev = sp && typeof sp.g === 'number' ? sp.g : null; r.elevEst = !!(sp && sp.ge);
       });
       liveEventId = d.event ? d.event.id : null;
       return d;
@@ -1897,7 +1897,7 @@
           count: 0, points: [], trail: true, sum: { firstT: c.firstT, lastT: c.lastT, hourly: c.hourly || [] } };
         r.points = (d.tracks[c.id] || []).map(function (q) { return { t: q[0] * 1000, lat: q[1], lon: q[2] }; });
         var sp = (d.splits || {})[c.id];
-        r.splits = sp ? sp.l : []; r.splitEnd = sp ? sp.e : 0; r.elev = sp && typeof sp.g === 'number' ? sp.g : null;
+        r.splits = sp ? sp.l : []; r.splitEnd = sp ? sp.e : 0; r.elev = sp && typeof sp.g === 'number' ? sp.g : null; r.elevEst = !!(sp && sp.ge);
         return r;
       });
       routeMeta = d.routes || [];
