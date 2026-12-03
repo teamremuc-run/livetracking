@@ -6,5 +6,7 @@
     "bindings": [{ "name": "STORE", "class_name": "Store" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Pertahankan variabel/secret yang diisi lewat dashboard Cloudflare saat deploy (jangan taruh nilai rahasia di file ini).
+  "keep_vars": true
 }
