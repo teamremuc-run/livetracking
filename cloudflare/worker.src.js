@@ -1447,6 +1447,47 @@ export class Store {
         await s.put('runners', runners);
         return out({ ok: true });
       }
+      case 'moveRunner': {
+        // Pindahkan pelari ke event/kategori lain SAAT lari berjalan: seluruh data lari sebelumnya (jejak, jarak, pace, split,
+        // titik terakhir) ikut dipindah, jadi tidak mulai dari nol. Titik baru terus diambil dari link yang sama.
+        const r = runners.find((x) => x.id === b.id);
+        if (!r) return bad('Pelari tidak ditemukan');
+        const to = evs.find((e) => e.id === String(b.toEventId || ''));
+        if (!to) return bad('Event tujuan tidak ditemukan atau sudah selesai');
+        if (to.id === r.eventId) return bad('Pelari sudah ada di event ini');
+        if (inEv(to.id) >= 100) return bad('Maksimal 100 pelari per event');
+        const from = evs.find((e) => e.id === r.eventId);
+        let moved = 0, srcLive = null, x = null;
+        if (from) { srcLive = await this.getLive(from.id); x = srcLive.runners[r.id] || null; }
+        const hasData = !!(x && (x.lastT || x.cl || (x.tail && x.tail.length)));
+        if (hasData && to.status !== 'running') return bad('Event tujuan belum berjalan, data lari tidak bisa dipindah. Tunggu event tujuan dimulai.');
+        if (hasData) {
+          await this.flush(from.id, r.id, x); // tulis dulu titik yang masih di memori
+          const fp = 'trk:' + from.id + ':' + r.id + ':', tp = 'trk:' + to.id + ':' + r.id + ':';
+          for (const [k, rows] of await s.list({ prefix: fp })) {
+            await s.put(tp + k.slice(fp.length), rows);
+            await s.delete(k);
+            moved += Array.isArray(rows) ? rows.length : 0;
+          }
+          delete x.off; delete x.offN; delete x.offD; // status keluar jalur dihitung ulang terhadap rute event baru
+          x.nextAt = 0;
+          const dstLive = await this.getLive(to.id);
+          dstLive.runners[r.id] = x;
+          delete srcLive.runners[r.id];
+          await this.putLive(to.id, dstLive);
+          await this.putLive(from.id, srcLive);
+        } else if (x) { // belum ada data: cukup lepas dari event lama
+          delete srcLive.runners[r.id];
+          await this.putLive(from.id, srcLive);
+        }
+        const fromName = from ? from.name : '-';
+        r.eventId = to.id; delete r.chk;
+        await s.put('runners', runners);
+        await this.qlog('pindah', 'DIPINDAH: "' + r.name + '" dari "' + fromName + '" ke "' + to.name + '" (' + moved + ' titik lari sebelumnya ikut dipindah)');
+        await this.notify('Pelari dipindah', r.name + ': ' + fromName + ' → ' + to.name, 'rn-mv-' + r.id + '-' + Date.now());
+        await s.setAlarm(Date.now() + 500); // ambil titik terbaru langsung
+        return out({ ok: true, moved, from: fromName, to: to.name });
+      }
       case 'removeRunner': {
         await s.put('runners', runners.filter((x) => x.id !== b.id));
         return out({ ok: true });
@@ -1502,7 +1543,7 @@ export class Store {
   }
 }
 
-const ADMIN_OPS = ['addRunner', 'importRunners', 'updateRunner', 'removeRunner', 'addRoute', 'removeRoute', 'setPrimary', 'approvePending', 'rejectPending', 'setSettings', 'startEvent', 'updateEvent', 'endEvent', 'deleteEvent'];
+const ADMIN_OPS = ['addRunner', 'importRunners', 'updateRunner', 'moveRunner', 'removeRunner', 'addRoute', 'removeRoute', 'setPrimary', 'approvePending', 'rejectPending', 'setSettings', 'startEvent', 'updateEvent', 'endEvent', 'deleteEvent'];
 
 export default {
   async fetch(request, env) {

@@ -384,16 +384,16 @@
       <details id="ev-new" hidden><summary>＋ Buat event baru (bisa beberapa event berjalan bersamaan)</summary>
       <form id="event-start">
         <input id="ev-name" placeholder="Nama event, mis. Jakarta 30 Jam" maxlength="60" autocomplete="off">
-        <label class="evt">Mulai (kosongkan = sekarang)<input id="ev-start-at" type="datetime-local"></label>
-        <label class="evt">Selesai otomatis (opsional)<input id="ev-end-at" type="datetime-local"></label>
+        <label class="evt">Mulai, WIB 24 jam (kosongkan = sekarang)<input id="ev-start-at" type="datetime-local"></label>
+        <label class="evt">Selesai otomatis, WIB (opsional)<input id="ev-end-at" type="datetime-local"></label>
         <label class="evt" title="Rute GPX milik event ini. Opsional. GPX hanya bisa diunggah di sini (buat event) atau lewat Edit event.">Rute GPX (opsional)<input id="ev-gpx" type="file" accept=".gpx,.xml,application/gpx+xml,text/xml" multiple></label>
         <button class="primary" id="ev-go" type="submit">Mulai event</button>
       </form></details>
       <details id="ev-edit-box" hidden><summary>Edit event ini</summary>
       <form id="event-edit">
         <label class="evt">Nama event<input id="ee-name" maxlength="60" autocomplete="off" required></label>
-        <label class="evt" id="ee-start-wrap">Mulai<input id="ee-start-at" type="datetime-local"></label>
-        <label class="evt">Selesai otomatis (kosongkan = manual)<input id="ee-end-at" type="datetime-local"></label>
+        <label class="evt" id="ee-start-wrap">Mulai (WIB)<input id="ee-start-at" type="datetime-local"></label>
+        <label class="evt">Selesai otomatis, WIB (kosongkan = manual)<input id="ee-end-at" type="datetime-local"></label>
         <label class="evt" title="Tambah rute GPX ke event ini. Mengunggah GPX hanya bisa di sini atau saat membuat event.">Tambah rute GPX (opsional)<input id="ee-gpx" type="file" accept=".gpx,.xml,application/gpx+xml,text/xml" multiple></label>
         <button class="primary" id="ee-go" type="submit">Simpan perubahan</button>
       </form></details>
@@ -698,7 +698,13 @@
     if (m < 60) return m + ' mnt';
     return Math.floor(m / 60) + ' j ' + (m % 60) + ' mnt';
   }
-  function fmtTime(t) { return t ? new Date(t).toLocaleString('id-ID') : '-'; }
+  // Semua waktu tampil 24 jam dalam WIB (UTC+7), apa pun zona waktu perangkat.
+  var WIB_MS = 7 * 3600000, BLN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  function z2(n) { return (n < 10 ? '0' : '') + n; }
+  function wib(t) { return new Date(t + WIB_MS); }
+  function fmtClock(t, sec) { var d = wib(t); return z2(d.getUTCHours()) + ':' + z2(d.getUTCMinutes()) + (sec ? ':' + z2(d.getUTCSeconds()) : ''); }
+  function fmtTime(t) { if (!t) return '-'; var d = wib(t); return z2(d.getUTCDate()) + '/' + z2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear() + ' ' + fmtClock(t, true) + ' WIB'; }
+  function wibInputMs(v) { return Date.parse(v + (v.length === 16 ? ':00' : '') + '+07:00'); } // isi datetime-local = WIB
   function json(o) {
     var s;
     try { s = JSON.stringify(o, null, 2); } catch (e) { s = String(o); }
@@ -789,7 +795,7 @@
   function setReplay(frac) {
     replayT = tMin + frac * (tMax - tMin);
     $('rp-slider').value = String(Math.round(frac * 1000));
-    $('rp-clock').textContent = fmtElapsed(replayT - tMin) + ' · ' + new Date(replayT).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    $('rp-clock').textContent = fmtElapsed(replayT - tMin) + ' · ' + fmtClock(replayT, true) + ' WIB';
     runners.forEach(draw);
     renderLeaderboard(); refreshCharts();
   }
@@ -1084,7 +1090,7 @@
     if (opt.name) lines.push({ t: r.name || 'Pelari', w: 700, px: 44, c: WH });
     if (opt.event) {
       var sub = [], en = shareEventName(); if (en) sub.push(en);
-      if (st.t0) sub.push(new Date(st.t0).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }));
+      if (st.t0) sub.push((function (d) { return d.getUTCDate() + ' ' + BLN[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); })(wib(st.t0)));
       if (sub.length) lines.push({ t: sub.join(' · '), w: 500, px: 24, c: WH2 });
     }
     lines.forEach(function (ln, i) {
@@ -1487,6 +1493,7 @@
         cp.addEventListener('change', function () { adminOp({ op: 'updateRunner', id: r.id, color: cp.value }); });
         acts.appendChild(cp);
         acts.appendChild(ico('✎', 'Ubah nama / link', function () { editRunner(r); }));
+        acts.appendChild(ico('⇄', 'Pindah ke event / kategori lain (data lari sebelumnya ikut)', function () { moveRunner(r); }));
         acts.appendChild(ico('✕', 'Hapus pelari', function () {
           if (confirm('Hapus pelari "' + r.name + '"?')) adminOp({ op: 'removeRunner', id: r.id });
         }));
@@ -1654,7 +1661,7 @@
       render();
     } finally { cfgLoading = false; }
   }
-  var QLOG_ICON = { masuk: '📥', duplikat: '♻️', terima: '✅', auto: '🤖', tolak: '⛔', tunda: '⏸', pangkas: '🧹', event: '🏁' };
+  var QLOG_ICON = { masuk: '📥', duplikat: '♻️', terima: '✅', auto: '🤖', tolak: '⛔', tunda: '⏸', pindah: '🔀', pangkas: '🧹', event: '🏁' };
   function renderQlog(items) {
     var box = $('qlog-list');
     if (!box) return;
@@ -1751,6 +1758,19 @@
       return res;
     } catch (e) { toast(e.message); return null; }
   }
+  // Pindah pelari ke event/kategori lain tanpa kehilangan data lari yang sudah berjalan (server memindahkan jejak, jarak, pace).
+  async function moveRunner(r) {
+    var cur = r.eventId || (eventInfo && eventInfo.id) || '';
+    var opts = (activeList || []).filter(function (e) { return e.id !== cur && (e.status === 'running' || e.status === 'scheduled'); });
+    if (!opts.length) { toast('Tidak ada event/kategori lain yang aktif. Buat event tujuan dulu.'); return; }
+    var msg = 'Pindahkan "' + (r.name || 'Pelari') + '" ke:\n' + opts.map(function (e, i) { return (i + 1) + '. ' + e.name + (e.status === 'scheduled' ? ' (terjadwal ' + fmtDT(e.startAt) + ')' : ''); }).join('\n') + '\n\nKetik nomor tujuan. Data lari sebelumnya ikut dipindah.';
+    var ans = prompt(msg, opts.length === 1 ? '1' : '');
+    if (ans === null) return;
+    var to = opts[parseInt(ans, 10) - 1];
+    if (!to) { toast('Nomor tidak valid'); return; }
+    var res = await adminOp({ op: 'moveRunner', id: r.id, toEventId: to.id });
+    if (res && res.ok) { toast('Dipindah ke "' + res.to + '" (' + res.moved + ' titik ikut)'); try { liveEventId = null; pollLive(); } catch (e) { /* polling berikutnya menyusul */ } }
+  }
   function editRunner(r) {
     var name = prompt('Nama pelari:', r.name);
     if (name === null) return;
@@ -1844,7 +1864,7 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden) touchAct(); });
 
   // ---- Event & arsip ----
-  function fmtDT(t) { return t ? new Date(t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-'; }
+  function fmtDT(t) { if (!t) return '-'; var d = wib(t); return d.getUTCDate() + ' ' + BLN[d.getUTCMonth()].slice(0, 3) + ' ' + d.getUTCFullYear() + ' ' + fmtClock(t) + ' WIB'; }
   function hms(ms) {
     ms = Math.max(0, Math.floor(ms / 1000));
     var h = Math.floor(ms / 3600), m = Math.floor((ms % 3600) / 60), s = ms % 60;
@@ -2014,8 +2034,8 @@
     if (!name) { toast('Isi nama event'); return; }
     var body = { op: 'startEvent', name: name };
     var sa = $('ev-start-at').value, ea = $('ev-end-at').value;
-    if (sa) body.startAt = new Date(sa).getTime();
-    if (ea) body.endAt = new Date(ea).getTime();
+    if (sa) body.startAt = wibInputMs(sa);
+    if (ea) body.endAt = wibInputMs(ea);
     var gin = $('ev-gpx'), gfiles = Array.prototype.slice.call(gin.files || []);
     for (var gi = 0; gi < gfiles.length; gi++) { // periksa GPX dulu supaya event tidak dibuat bila file rusak
       try { parseGpx(await gfiles[gi].text(), gfiles[gi].name); } catch (e) { toast(gfiles[gi].name + ': ' + e.message); return; }
@@ -2031,8 +2051,8 @@
   $('mail-btn').addEventListener('click', function () { adminOp({ op: 'setSettings', emailScript: !mailOn }); });
   function toLocalInput(ms) {
     if (!ms) return '';
-    var d = new Date(ms), z = function (n) { return (n < 10 ? '0' : '') + n; };
-    return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + 'T' + z(d.getHours()) + ':' + z(d.getMinutes());
+    var d = wib(ms);
+    return d.getUTCFullYear() + '-' + z2(d.getUTCMonth() + 1) + '-' + z2(d.getUTCDate()) + 'T' + z2(d.getUTCHours()) + ':' + z2(d.getUTCMinutes());
   }
   var editFor = '';
   function syncEditForm() {
@@ -2056,8 +2076,8 @@
     var name = $('ee-name').value.trim();
     if (!name) { toast('Isi nama event'); return; }
     var body = { op: 'updateEvent', id: eventInfo.id, name: name };
-    if (eventInfo.status === 'scheduled') { var sa = $('ee-start-at').value; body.startAt = sa ? new Date(sa).getTime() : 0; }
-    var ea = $('ee-end-at').value; body.endAt = ea ? new Date(ea).getTime() : 0;
+    if (eventInfo.status === 'scheduled') { var sa = $('ee-start-at').value; body.startAt = sa ? wibInputMs(sa) : 0; }
+    var ea = $('ee-end-at').value; body.endAt = ea ? wibInputMs(ea) : 0;
     var gin = $('ee-gpx'), gfiles = Array.prototype.slice.call(gin.files || []);
     for (var gi = 0; gi < gfiles.length; gi++) {
       try { parseGpx(await gfiles[gi].text(), gfiles[gi].name); } catch (e) { toast(gfiles[gi].name + ': ' + e.message); return; }
