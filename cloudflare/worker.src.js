@@ -9,7 +9,7 @@ const INDEX_HTML = __INDEX_HTML__;
 /*__PWA_ICONS__*/
 // ---- PWA: manifest, service worker, ikon (logo TEAM REMUC) ----
 const PWA_MANIFEST = JSON.stringify({
-  name: 'Live Track Map - TEAM REMUC', short_name: 'LiveTrack', description: 'Posisi pelari langsung dari Garmin dan COROS',
+  name: 'Live Track - TEAM REMUC', short_name: 'LiveTrack', description: 'Posisi pelari langsung',
   lang: 'id', start_url: '/', scope: '/', id: '/', display: 'standalone', orientation: 'any',
   background_color: '#1b1c1f', theme_color: '#1b1c1f',
   icons: [
@@ -27,7 +27,7 @@ self.addEventListener('install',function(e){self.skipWaiting();});
 self.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==C;}).map(function(k){return caches.delete(k);}));}).then(function(){return self.clients.claim();}));});
 self.addEventListener('push',function(e){
   var d={};try{d=e.data.json();}catch(x){}
-  e.waitUntil(self.registration.showNotification(d.title||'Live Track Map',{body:d.body||'',icon:'/icons/icon-192.png',tag:d.tag||undefined,data:{url:d.url||'/'}}));
+  e.waitUntil(self.registration.showNotification(d.title||'Live Track',{body:d.body||'',icon:'/icons/icon-192.png',tag:d.tag||undefined,data:{url:d.url||'/'}}));
 });
 self.addEventListener('notificationclick',function(e){
   e.notification.close();
@@ -1458,7 +1458,7 @@ export class Store {
         return out({ ok: true });
       }
       case 'pushTest': {
-        await this.notify('Tes notifikasi', 'Notifikasi Live Track Map aktif di perangkat admin ini.', 'test');
+        await this.notify('Tes notifikasi', 'Notifikasi Live Track aktif di perangkat admin ini.', 'test');
         return out({ ok: true });
       }
       case 'loginCheck': {
