@@ -453,6 +453,8 @@ function autoTarget(evs, settings) {
 const AUTO_NEEDS_GPX = false;
 const MAX_ACTIVE_EVENTS = 10;   // event yang boleh aktif (berjalan/terjadwal) bersamaan
 const QLOG_MAX = 150;       // jumlah baris log antrean yang disimpan (admin melihatnya di panel "Log antrean")
+const CP_R = 120;           // meter: pelari dianggap melewati checkpoint bila titiknya sedekat ini (waktu = titik PERTAMA di dalam radius)
+const MAX_CP = 20;          // checkpoint per event
 const ACCEPT_M = 1500;      // pelari hasil terima-otomatis harus berada sejauh ini dari rute GPX event (sama dengan OFF_CLEAR_M); selain itu dihapus
 const OFF_ALERT_M = 2000;   // peringatan jika pelari lebih jauh dari ini dari rute acuan
 const OFF_CLEAR_M = 1500;   // dianggap kembali ke jalur jika lebih dekat dari ini (hysteresis; mencegah peringatan berulang)
@@ -509,6 +511,14 @@ function splitsOf(arr) {
 // Tambah satu titik baru ke status pelari + hitung statistik pace SENDIRI dari waktu & jarak titik (COROS tidak mengirim kecepatan,
 // Garmin kadang kosong). Jarak = jarak perangkat bila ada (seperti kmOf), kalau tidak jarak haversine; selalu naik monoton.
 // Pace rata-rata memakai waktu bergerak (selang <= 120 dtk dan >= 0,5 m/s); lap = tiap 1 km (waktu lewat diinterpolasi).
+// Catat waktu pelari pertama kali masuk radius tiap checkpoint (x.cp = {idCheckpoint: waktu_ms}); yang sudah tercatat tidak ditimpa.
+function markCp(x, cps, t, lat, lon) {
+  for (const c of cps) {
+    if (x.cp && x.cp[c.id]) continue;
+    if (Math.abs(lat - c.lat) > 0.003 || Math.abs(lon - c.lon) > 0.003) continue; // saringan cepat sebelum haversine
+    if (hav(lat, lon, c.lat, c.lon) <= CP_R) (x.cp = x.cp || {})[c.id] = t;
+  }
+}
 function addPoint(x, p) {
   const prev = x.last, pT = x.lastT;
   if (prev) x.cum += hav(prev[1], prev[2], p.lat, p.lon);
@@ -627,6 +637,7 @@ export class Store {
     } else if (begin) x.zero++;
     else if (verify) x.zero = 0;
     for (const p of fresh) addPoint(x, p);
+    { const cl = ctx && ctx.cps && ctx.cps[eid]; if (cl && cl.length) for (const p of fresh) markCp(x, cl, p.t, p.lat, p.lon); }
     x.count += fresh.length;
     if (pts.length) { const lt = pts[pts.length - 1].traw; if (lt !== undefined && lt !== null) x.begin = String(lt); }
     if (x.count) { x.status = 'live'; x.message = ''; }
@@ -685,6 +696,7 @@ export class Store {
     pts.sort((a, b) => a.t - b.t);
     const fresh = pts.filter((p, i) => p.t > x.lastT && (i === 0 || p.t !== pts[i - 1].t));
     for (const p of fresh) addPoint(x, p);
+    { const cl = ctx && ctx.cps && ctx.cps[eid]; if (cl && cl.length) for (const p of fresh) markCp(x, cl, p.t, p.lat, p.lon); }
     x.count += fresh.length;
     if (x.count) { x.status = 'live'; x.message = ''; if (!/belum dikenali/.test(x.note || '')) x.note = x.note || ''; else if (fresh.length) x.note = ''; }
     else if (x.note && /belum dikenali/.test(x.note)) { x.status = 'unsupported'; x.message = 'Format data COROS belum dikenali (admin: buka /api/debug?url=…).'; }
@@ -886,6 +898,44 @@ export class Store {
     if (changed) await s.put('runners', runners);
   }
 
+  // Pindahkan satu pelari ke event `to` beserta seluruh data lari sebelumnya. Mengembalikan {moved} atau {err}.
+  async moveOne(runners, evs, r, to, countInTo) {
+    const s = this.s;
+    if (to.id === r.eventId) return { err: 'sudah ada di event ini' };
+    if (countInTo >= 100) return { err: 'event tujuan penuh (100 pelari)' };
+    const from = evs.find((e) => e.id === r.eventId);
+    let moved = 0, srcLive = null, x = null;
+    if (from) { srcLive = await this.getLive(from.id); x = srcLive.runners[r.id] || null; }
+    const hasData = !!(x && (x.lastT || x.cl || (x.tail && x.tail.length)));
+    if (hasData && to.status !== 'running') return { err: 'event tujuan belum berjalan, data lari tidak bisa dipindah (tunggu event dimulai)' };
+    if (hasData) {
+      await this.flush(from.id, r.id, x); // tulis dulu titik yang masih di memori
+      const fp = 'trk:' + from.id + ':' + r.id + ':', tp = 'trk:' + to.id + ':' + r.id + ':';
+      for (const [k, rows] of await s.list({ prefix: fp })) {
+        await s.put(tp + k.slice(fp.length), rows);
+        await s.delete(k);
+        moved += Array.isArray(rows) ? rows.length : 0;
+      }
+      delete x.off; delete x.offN; delete x.offD; // status keluar jalur dihitung ulang terhadap rute event baru
+      x.nextAt = 0; x.cp = {}; x.cut = {};
+      const dstLive = await this.getLive(to.id);
+      dstLive.runners[r.id] = x;
+      delete srcLive.runners[r.id];
+      await this.putLive(to.id, dstLive);
+      await this.putLive(from.id, srcLive);
+      await this.rescanCps(to.id, [r.id]); // waktu lewat checkpoint event baru dihitung dari seluruh jejak lama
+    } else if (x) { // belum ada data: cukup lepas dari event lama
+      delete srcLive.runners[r.id];
+      await this.putLive(from.id, srcLive);
+    }
+    const fromName = from ? from.name : '-';
+    r.eventId = to.id; delete r.chk;
+    r.moves = (r.moves || []).concat([{ t: Date.now(), from: fromName, to: to.name }]).slice(-10);
+    await this.qlog('pindah', 'DIPINDAH: "' + r.name + '" dari "' + fromName + '" ke "' + to.name + '" (' + moved + ' titik lari sebelumnya ikut dipindah)');
+    await this.notify('Pelari dipindah', r.name + ': ' + fromName + ' → ' + to.name, 'rn-mv-' + r.id + '-' + Date.now());
+    return { moved };
+  }
+
   // Satu putaran polling untuk SEMUA event berjalan. Batas subrequest (50) dibagi bersama: pelari yang paling lama belum diambil didahulukan.
   async collectAll(running) {
     const s = this.s;
@@ -906,11 +956,13 @@ export class Store {
     }
     cand.sort((a, b) => a[2].fetchedAt - b[2].fetchedAt);
     const due = cand.slice(0, PER_TICK);
-    const ctx = { n: 0 };
+    const ctx = { n: 0, cps: {} };
+    for (const ev of running) ctx.cps[ev.id] = (await s.get('cps:' + ev.id)) || [];
     await pool(due.map(([ev, r, x]) => () => this.pollOne(ev.id, r, x, ctx)), POOL);
     for (const ev of running) {
       const live = lives[ev.id];
       try { await this.checkOff(ev, due.filter((d) => d[0].id === ev.id).map((d) => [d[1], d[2]])); } catch (e) { await s.put('lastError', 'checkOff: ' + String((e && e.message) || e)); }
+      try { await this.checkCutoff(ev, ctx.cps[ev.id], runners.filter((q) => q.eventId === ev.id), live); } catch (e) { await s.put('lastError', 'checkCutoff: ' + String((e && e.message) || e)); }
       try { await this.verifyNew(ev, runners, live); } catch (e) { await s.put('lastError', 'verifyNew: ' + String((e && e.message) || e)); }
       live.updatedAt = Date.now();
       await this.saveLive(ev.id, live);
@@ -919,6 +971,37 @@ export class Store {
       const mine = runners.filter((r) => r.eventId === ev.id);
       if (mine.length && mine.every((r) => (lives[ev.id].runners[r.id] || {}).status === 'ended')) await this.finish(ev);
     }
+  }
+
+  // Batas waktu checkpoint (cutoff): pelari yang sudah mulai tetapi belum tercatat lewat checkpoint saat batas terlewati -> satu
+  // pemberitahuan push + baris log (sekali per pelari per checkpoint). Tidak lewat email Apps Script (formatnya khusus keluar jalur).
+  async checkCutoff(ev, cps, mine, live) {
+    if (!cps || !cps.length) return;
+    const now = Date.now(), hits = [];
+    for (const c of cps) {
+      if (!c.cutoff || now <= c.cutoff) continue;
+      for (const r of mine) {
+        const x = live.runners[r.id];
+        if (!x || x.status === 'ended' || !x.count || (x.cp && x.cp[c.id])) continue;
+        x.cut = x.cut || {};
+        if (x.cut[c.id]) continue;
+        x.cut[c.id] = now; hits.push([r, c]);
+      }
+    }
+    for (const [r, c] of hits) await this.qlog('cutoff', 'LEWAT BATAS: "' + r.name + '" belum melewati "' + c.name + '" (batas ' + new Date(c.cutoff + 7 * 3600000).toISOString().slice(11, 16) + ' WIB, event "' + ev.name + '")');
+    if (hits.length) await this.notify('Lewat batas waktu', hits.length === 1 ? hits[0][0].name + ' belum melewati ' + hits[0][1].name : hits.length + ' pelari belum melewati batas waktu checkpoint', 'cut-' + ev.id + '-' + now);
+  }
+  // Hitung ulang waktu lewat checkpoint semua pelari event dari SELURUH titik tersimpan (checkpoint diubah / pelari dipindah).
+  async rescanCps(eid, rids) {
+    const cps = (await this.s.get('cps:' + eid)) || [];
+    const live = await this.getLive(eid);
+    for (const id of (rids || Object.keys(live.runners))) {
+      const x = live.runners[id];
+      if (!x) continue;
+      x.cp = {}; x.cut = {};
+      if (cps.length) for (const a of await this.pointsOf(eid, id)) markCp(x, cps, a[0], a[1], a[2]);
+    }
+    await this.putLive(eid, live);
   }
 
   // Akhiri satu event: arsipkan (snapshot pelari), hapus pelari event itu dari daftar live. Event lain tidak terpengaruh.
@@ -933,8 +1016,9 @@ export class Store {
     for (const r of all.filter((q) => q.eventId === ev.id && !q.chk)) {
       const x = live.runners[r.id] || newRs();
       const sm = await this.summarize(ev, r.id);
-      ev.runners.push({ id: r.id, name: r.name, color: r.color, status: x.status, km: kmOf(x), last: lastObj(x.last), firstT: sm.firstT, lastT: sm.lastT, hourly: sm.hourly });
+      ev.runners.push({ id: r.id, name: r.name, color: r.color, moves: r.moves || [], cp: x.cp || {}, status: x.status, km: kmOf(x), last: lastObj(x.last), firstT: sm.firstT, lastT: sm.lastT, hourly: sm.hourly });
     }
+    ev.cps = (await s.get('cps:' + ev.id)) || [];
     ev.status = 'finished'; ev.endedAt = Date.now();
     await s.put('evs', evs0.filter((e) => e.id !== ev.id));
     await s.put('runners', all.filter((q) => q.eventId !== ev.id));
@@ -1101,7 +1185,7 @@ export class Store {
           if (ev.status !== 'running') continue;
           const live = await this.getLive(ev.id);
           for (const [id, x] of Object.entries(live.runners)) {
-            rs[id] = { status: x.status, message: x.message, src: x.src, note: x.note || '', fetchedAt: x.fetchedAt, count: x.count, km: kmOf(x), last: lastObj(x.last), pace: paceOf(x) };
+            rs[id] = { status: x.status, message: x.message, src: x.src, note: x.note || '', fetchedAt: x.fetchedAt, count: x.count, km: kmOf(x), last: lastObj(x.last), pace: paceOf(x), cp: x.cp || {} };
           }
           upd = Math.max(upd, live.updatedAt || 0);
         }
@@ -1122,7 +1206,7 @@ export class Store {
           splits[rid] = splitsOf(arr);
         }
         const rr = await eventRoutes(s, ev);
-        return out({ event: Object.assign(pubEvent(ev), { runners: ev.runners || null }), tracks, splits, routes: rr.routes, primary: rr.primary });
+        return out({ event: Object.assign(pubEvent(ev), { runners: ev.runners || null }), tracks, splits, routes: rr.routes, primary: rr.primary, cps: ev.cps || (await s.get('cps:' + eid)) || [] });
       }
       case 'export': return this.exportData(b);
       case 'startEvent': {
@@ -1244,7 +1328,7 @@ export class Store {
         if (act && act.status === 'running') return bad('Event masih berjalan');
         for (const k of (await s.list({ prefix: 'trk:' + id + ':' })).keys()) await s.delete(k);
         for (const r of ((await s.get('routes:' + id)) || [])) await s.delete('route:' + r.id);
-        await s.delete('routes:' + id); await s.delete('primary:' + id);
+        await s.delete('routes:' + id); await s.delete('primary:' + id); await s.delete('cps:' + id);
         await this.dropLive(id); await s.delete('ev:' + id);
         await s.put('events', ((await s.get('events')) || []).filter((e) => e.id !== id));
         if (act) { await s.put('evs', evs.filter((e) => e.id !== id)); await s.put('runners', runners.filter((r) => r.eventId !== id)); await this.rearm(); }
@@ -1448,45 +1532,37 @@ export class Store {
         return out({ ok: true });
       }
       case 'moveRunner': {
-        // Pindahkan pelari ke event/kategori lain SAAT lari berjalan: seluruh data lari sebelumnya (jejak, jarak, pace, split,
-        // titik terakhir) ikut dipindah, jadi tidak mulai dari nol. Titik baru terus diambil dari link yang sama.
-        const r = runners.find((x) => x.id === b.id);
-        if (!r) return bad('Pelari tidak ditemukan');
+        // Pindahkan satu pelari (id) atau banyak (ids) ke event/kategori lain SAAT lari berjalan; seluruh data lari sebelumnya ikut.
         const to = evs.find((e) => e.id === String(b.toEventId || ''));
         if (!to) return bad('Event tujuan tidak ditemukan atau sudah selesai');
-        if (to.id === r.eventId) return bad('Pelari sudah ada di event ini');
-        if (inEv(to.id) >= 100) return bad('Maksimal 100 pelari per event');
-        const from = evs.find((e) => e.id === r.eventId);
-        let moved = 0, srcLive = null, x = null;
-        if (from) { srcLive = await this.getLive(from.id); x = srcLive.runners[r.id] || null; }
-        const hasData = !!(x && (x.lastT || x.cl || (x.tail && x.tail.length)));
-        if (hasData && to.status !== 'running') return bad('Event tujuan belum berjalan, data lari tidak bisa dipindah. Tunggu event tujuan dimulai.');
-        if (hasData) {
-          await this.flush(from.id, r.id, x); // tulis dulu titik yang masih di memori
-          const fp = 'trk:' + from.id + ':' + r.id + ':', tp = 'trk:' + to.id + ':' + r.id + ':';
-          for (const [k, rows] of await s.list({ prefix: fp })) {
-            await s.put(tp + k.slice(fp.length), rows);
-            await s.delete(k);
-            moved += Array.isArray(rows) ? rows.length : 0;
-          }
-          delete x.off; delete x.offN; delete x.offD; // status keluar jalur dihitung ulang terhadap rute event baru
-          x.nextAt = 0;
-          const dstLive = await this.getLive(to.id);
-          dstLive.runners[r.id] = x;
-          delete srcLive.runners[r.id];
-          await this.putLive(to.id, dstLive);
-          await this.putLive(from.id, srcLive);
-        } else if (x) { // belum ada data: cukup lepas dari event lama
-          delete srcLive.runners[r.id];
-          await this.putLive(from.id, srcLive);
+        const ids = Array.isArray(b.ids) ? b.ids.map(String).slice(0, 100) : [String(b.id || '')];
+        const done = [], fail = [];
+        let movedPts = 0;
+        for (const id of ids) {
+          const r = runners.find((x) => x.id === id);
+          if (!r) { fail.push('pelari tidak ditemukan'); continue; }
+          const res = await this.moveOne(runners, evs, r, to, inEv(to.id));
+          if (res.err) fail.push(r.name + ': ' + res.err); else { done.push(r.name); movedPts += res.moved; }
         }
-        const fromName = from ? from.name : '-';
-        r.eventId = to.id; delete r.chk;
+        if (!done.length) return bad(fail[0] || 'Tidak ada pelari dipindah');
         await s.put('runners', runners);
-        await this.qlog('pindah', 'DIPINDAH: "' + r.name + '" dari "' + fromName + '" ke "' + to.name + '" (' + moved + ' titik lari sebelumnya ikut dipindah)');
-        await this.notify('Pelari dipindah', r.name + ': ' + fromName + ' → ' + to.name, 'rn-mv-' + r.id + '-' + Date.now());
         await s.setAlarm(Date.now() + 500); // ambil titik terbaru langsung
-        return out({ ok: true, moved, from: fromName, to: to.name });
+        return out({ ok: true, count: done.length, moved: movedPts, to: to.name, failed: fail });
+      }
+      case 'setCheckpoints': {
+        // Checkpoint event: [{id?, name, lat, lon, cutoff? (ms epoch, batas waktu lewat)}]. Waktu lewat tiap pelari dicatat kolektor.
+        const pe = pickEv(b.eventId, true);
+        if (pe.err) return bad(pe.err);
+        if (!pe.ev) return bad('Buat event dulu untuk mengatur checkpoint');
+        const list = [];
+        for (const c of (Array.isArray(b.items) ? b.items : []).slice(0, MAX_CP)) {
+          if (!c || !isFinite(c.lat) || !isFinite(c.lon) || Math.abs(c.lat) > 90 || Math.abs(c.lon) > 180) continue;
+          list.push({ id: /^[\w-]{1,8}$/.test(String(c.id || '')) ? String(c.id) : newId(), name: cleanName(c.name, 'CP ' + (list.length + 1)), lat: +(+c.lat).toFixed(5), lon: +(+c.lon).toFixed(5), cutoff: +c.cutoff > 0 ? Math.round(+c.cutoff) : 0 });
+        }
+        await s.put('cps:' + pe.ev.id, list);
+        if (pe.ev.status === 'running') await this.rescanCps(pe.ev.id);
+        await this.qlog('event', 'Checkpoint event "' + pe.ev.name + '" diatur: ' + list.length + ' titik');
+        return out({ ok: true, n: list.length });
       }
       case 'removeRunner': {
         await s.put('runners', runners.filter((x) => x.id !== b.id));
@@ -1543,7 +1619,7 @@ export class Store {
   }
 }
 
-const ADMIN_OPS = ['addRunner', 'importRunners', 'updateRunner', 'moveRunner', 'removeRunner', 'addRoute', 'removeRoute', 'setPrimary', 'approvePending', 'rejectPending', 'setSettings', 'startEvent', 'updateEvent', 'endEvent', 'deleteEvent'];
+const ADMIN_OPS = ['addRunner', 'importRunners', 'updateRunner', 'moveRunner', 'setCheckpoints', 'removeRunner', 'addRoute', 'removeRoute', 'setPrimary', 'approvePending', 'rejectPending', 'setSettings', 'startEvent', 'updateEvent', 'endEvent', 'deleteEvent'];
 
 export default {
   async fetch(request, env) {
@@ -1606,7 +1682,7 @@ export default {
       if (u.pathname === '/api/config') {
         const admin = await isAdmin(request, env);
         const st = await getState(env, admin);
-        const runners = admin ? st.runners : st.runners.filter((r) => !r.chk).map((r) => ({ id: r.id, name: r.name, color: r.color, eventId: r.eventId }));
+        const runners = admin ? st.runners : st.runners.filter((r) => !r.chk).map((r) => ({ id: r.id, name: r.name, color: r.color, eventId: r.eventId, moves: r.moves || [] }));
         const useGpx = !(st.settings && st.settings.useGpx === false);
         const showRoutes = admin || useGpx; // tamu tidak menerima rute bila admin mematikan GPX
         return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? emailOn(st.settings, st.active) : undefined, emailManual: admin ? !!(st.settings && st.settings.emailOverride && st.settings.emailOverride.base === emailAuto(st.active)) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, cfgVer: (st.settings && st.settings.cfgVer) || 0, interval: (st.settings && st.settings.interval) || 30, corosFast: !!(st.settings && st.settings.corosFast), active: st.active || [], events: st.events || [] });

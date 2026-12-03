@@ -139,6 +139,22 @@
   @media (prefers-reduced-motion: reduce) { .followbtn.on .fb-dot { animation: none; } }
 
   /* ---- Papan peringkat (live + putar ulang) ---- */
+  .badge.check { color: var(--bad); background: var(--bad-soft); border-color: transparent; font-weight: 700; }
+  .cprow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 10px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); font-variant-numeric: tabular-nums; font-size: 13px; align-items: center; }
+  .cprow .cpb { color: var(--muted); font-size: 12px; }
+  .cprow.late .cpt { color: var(--bad); font-weight: 700; }
+  .cprow .cpx { background: none; border: 0; color: var(--muted); cursor: pointer; min-height: 32px; min-width: 32px; }
+  #cps .row input { flex: 1 1 90px; min-width: 0; }
+  .bulkbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: var(--r); background: var(--surface); }
+  .bulkbar select { flex: 1 1 120px; min-width: 0; }
+  .bulkck { width: 20px; height: 20px; margin: 0 6px 0 0; vertical-align: middle; }
+  body.solo #lb { display: none !important; }
+  body.tv #side { flex: 0 0 min(560px, 46vw); padding-top: 8px; }
+  body.tv #side > details, body.tv #eventbox, body.tv #list, body.tv #authbox, body.tv .bulkbar { display: none !important; }
+  body.tv #lb { margin-top: 8px; }
+  body.tv #lb .lb-body { max-height: none; }
+  body.tv .lb-row { min-height: 54px; padding: 10px 14px; font-size: 1.35em; }
+  body.tv .lb-title { font-size: 22px; }
   #lb { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); margin: 0 0 12px; box-shadow: var(--shadow); overflow: hidden; }
   #lb[hidden] { display: none; }
   .lb-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; background: none; border: 0; border-radius: 0; color: var(--fg); cursor: pointer; text-align: left; min-height: 40px; }
@@ -466,6 +482,17 @@
         <div id="qlog-list" class="stats" style="max-height:220px;overflow:auto;font-family:monospace;font-size:11px"></div>
       </details>
     </details>
+    <details id="cps" hidden>
+      <summary>Checkpoint &amp; batas waktu <span id="cps-n"></span></summary>
+      <div id="cps-note" class="stats"></div>
+      <div id="cps-list"></div>
+      <div id="cps-admin" hidden>
+        <label class="evt">Nama titik<input id="cp-name" maxlength="40" placeholder="mis. CP1 km 10"></label>
+        <div class="row"><input id="cp-lat" inputmode="decimal" placeholder="Lat"><input id="cp-lon" inputmode="decimal" placeholder="Lon"><button id="cp-pick" type="button">Klik di peta</button></div>
+        <label class="evt">Batas waktu lewat, WIB 24 jam (opsional)<input id="cp-cut" type="datetime-local"></label>
+        <div class="row"><button id="cp-add" type="button" class="primary">Tambah checkpoint</button></div>
+      </div>
+    </details>
     <details id="io" hidden>
       <summary>Impor / ekspor JSON (admin)</summary>
       <textarea id="json" rows="7" spellcheck="false" placeholder='{"runners":[{"name":"Budi","url":"https://livetrack.garmin.com/session/.../token/..."},{"name":"Sari","url":"https://s.coros.com/..."}]}'></textarea>
@@ -474,6 +501,7 @@
         <button id="imp-file" type="button">Impor dari file</button>
         <button id="exp-file" type="button">Ekspor (unduh)</button>
         <button id="exp-copy" type="button">Salin JSON</button>
+        <button id="exp-csv" type="button" title="Hasil semua pelari yang tampil: jarak, durasi, pace, waktu checkpoint (WIB 24 jam)">Ekspor hasil (CSV)</button>
       </div>
       <input id="file" type="file" accept=".json,application/json" hidden>
       <div id="iomsg" class="row"></div>
@@ -586,6 +614,11 @@
     return (corosFast && runners.some(function (r) { return r.src === 'coros'; })) ? 5 : serverInterval;
   }
   var eventInfo = null, eventList = [], viewing = null;
+  var cpList = [], cpLayer = L.layerGroup().addTo(map), cpPick = false;
+  var soloId = (new URLSearchParams(location.search).get('runner') || '').slice(0, 20), soloSet = false; // ?runner=<id>: halaman satu pelari
+  var tvMode = /[?&]tv=1\b/.test(location.search);                                                     // ?tv=1: layar besar
+  var bulk = { on: false, sel: {}, to: '' };
+  try { if (soloId) document.body.classList.add('solo'); if (tvMode) document.body.classList.add('tv'); } catch (e) { /* abaikan */ }
   var activeList = [], evRoutesMap = {}, autoEventId = '', selEventId = ''; // banyak event aktif: eventInfo = event yang sedang ditampilkan
   var SELKEY = 'ltm.sel.v1';
   try { selEventId = localStorage.getItem(SELKEY) || ''; } catch (e) { /* abaikan */ }
@@ -687,6 +720,35 @@
     if (s < 3600) return Math.round(s / 60) + ' mnt lalu';
     return Math.round(s / 3600) + ' jam lalu';
   }
+  // Perkiraan finish: sisa jarak rute x rata-rata pace 5 km terakhir (cadangan: rata-rata keseluruhan). Hanya pelari live di dalam rute.
+  function etaOf(r) {
+    if (r.status !== 'live' || !r.prog || r.prog.off > ROUTE_OFF) return null;
+    var rem = r.prog.total - r.prog.along;
+    if (!(rem > 50)) return null;
+    var laps = ((r.pace && r.pace.laps) || []).slice(-5).filter(function (v) { return v >= 120 && v <= 2400; });
+    var sec = laps.length ? laps.reduce(function (a, b) { return a + b; }, 0) / laps.length : (r.pace && r.pace.avg) || 0;
+    if (!sec) return null;
+    return { t: Date.now() + (rem / 1000) * sec * 1000, remKm: rem / 1000, sec: sec };
+  }
+  // Pelari diam: dekat checkpoint (<= 200 m) dan < 30 mnt = istirahat; > 15 mnt di tempat lain = perlu dicek; selain itu hanya diam.
+  function staleKind(r) {
+    var age = lastAge(r), last = lastOf(r), gap = fmtGap(age), near = null;
+    if (last) cpList.forEach(function (c) { if (!near && hav(last, c) <= 200) near = c; });
+    if (near && age < 30 * 60000) return { text: '⏸ istirahat di ' + near.name + ' ' + gap, sev: 0, title: 'Berhenti dekat checkpoint "' + near.name + '".' };
+    if (age > 15 * 60000) return { text: '🚨 perlu dicek ' + gap, sev: 1, title: 'Tidak ada titik baru lebih dari 15 menit dan bukan di checkpoint. Bisa sinyal/baterai habis atau butuh bantuan.' };
+    return { text: '⚠ diam ' + gap, sev: 0, title: 'Tidak ada titik baru lebih dari 5 menit.' };
+  }
+  function setCps(list) {
+    cpList = list || [];
+    cpLayer.clearLayers();
+    cpList.forEach(function (c) {
+      var m = L.circleMarker([c.lat, c.lon], { radius: 8, color: '#fff', weight: 2, fillColor: '#f59e0b', fillOpacity: 1 });
+      m.bindTooltip('🚩 ' + c.name + (c.cutoff ? ' · batas ' + fmtClock(c.cutoff) + ' WIB' : ''));
+      cpLayer.addLayer(m);
+    });
+    renderCps();
+  }
+  function cpLate(r, c) { var tm = r.cp && r.cp[c.id]; return !!(c.cutoff && ((tm && tm > c.cutoff) || (!tm && Date.now() > c.cutoff && r.status !== 'waiting'))); }
   var STALE_MS = 5 * 60000; // tidak ada titik baru > 5 menit = ditandai
   function lastAge(r) {
     var last = lastOf(r);
@@ -947,10 +1009,27 @@
       add('Ketinggian', last.alt === null || last.alt === undefined ? '-' : Math.round(last.alt) + ' m');
       add('Jarak dari perangkat', last.dist ? (last.dist / 1000).toFixed(3) + ' km' : '-');
       add('Jarak total', (r.km || 0).toFixed(3) + ' km');
+      var etaD = etaOf(r);
+      if (etaD) { add('Perkiraan finish', fmtClock(etaD.t, true) + ' WIB (sisa ' + etaD.remKm.toFixed(2) + ' km, pace ' + fmtSec(etaD.sec) + ' /km dari 5 km terakhir)'); }
       if (r.prog) add('Posisi di rute', r.prog.off > ROUTE_OFF ? 'di luar rute (' + (r.prog.off / 1000).toFixed(1) + ' km dari jalur)' :
         (r.prog.along / 1000).toFixed(2) + ' dari ' + (r.prog.total / 1000).toFixed(2) + ' km');
     }
     d.appendChild(kv);
+    if (cpList.length) {
+      d.appendChild(el('h4', null, 'Checkpoint (waktu lewat, WIB)'));
+      cpList.forEach(function (c) {
+        var tm = r.cp && r.cp[c.id], late = cpLate(r, c);
+        var row = el('div', 'cprow' + (late ? ' late' : ''));
+        row.appendChild(el('span', 'cpn', c.name));
+        row.appendChild(el('span', 'cpt', tm ? fmtClock(tm, true) : '—'));
+        row.appendChild(el('span', 'cpb', c.cutoff ? (late ? '⚠ ' : '') + 'batas ' + fmtClock(c.cutoff) : ''));
+        d.appendChild(row);
+      });
+    }
+    if (r.moves && r.moves.length) {
+      d.appendChild(el('h4', null, 'Riwayat pindah'));
+      r.moves.forEach(function (m) { d.appendChild(el('div', 'cprow', fmtTime(m.t) + ' · ' + m.from + ' → ' + m.to)); });
+    }
     d.appendChild(el('h4', null, 'Pace per km'));
     r.chartHost = el('div', 'pchost'); d.appendChild(r.chartHost); fillDetailChart(r);
     if (r.sum && r.sum.hourly && r.sum.hourly.length) {
@@ -1446,19 +1525,25 @@
     });
   }
 
-  function render() { renderList(); renderOrder(); renderLeaderboard(); }
+  function render() { renderList(); renderOrder(); renderLeaderboard(); renderCps(); }
   function renderList() {
     var list = $('list');
     list.textContent = '';
     if (cfgError) { list.appendChild(el('div', 'msg', cfgError)); return; }
     if (!runners.length) { list.appendChild(el('div', 'empty', isAdmin ? 'Belum ada pelari. Tempel link live track di atas.' : 'Belum ada pelari yang didaftarkan admin.')); return; }
+    if (soloId) {
+      var sb0 = el('div', 'alert', 'Menampilkan satu pelari. ');
+      var sa = el('a', '', 'Lihat semua pelari'); sa.href = location.pathname + (viewing ? '?event=' + encodeURIComponent(viewing) : '');
+      sb0.appendChild(sa); list.appendChild(sb0);
+    }
     var hasRoute = !!primaryRoute();
     var stale = runners.filter(isStale);
     if (stale.length) {
       var al = el('div', 'alert', '⚠ ' + stale.length + ' pelari tidak mengirim titik > 5 menit: ' +
-        stale.map(function (r) { return (r.name || 'Pelari') + ' (' + fmtGap(lastAge(r)) + ')'; }).join(', '));
+        stale.map(function (r) { return (staleKind(r).sev ? '🚨 ' : '') + (r.name || 'Pelari') + ' (' + fmtGap(lastAge(r)) + ')'; }).join(', '));
       list.appendChild(al);
     }
+    if (isAdmin && !viewing && activeList.length > 1 && !soloId) list.appendChild(bulkBar());
     ranked().forEach(function (r, idx) {
       var last = lastOf(r);
       var row = el('div', 'runner');
@@ -1471,8 +1556,9 @@
       badge.style.marginLeft = '8px'; head.appendChild(badge);
       if (r.chk) { var cb = el('span', 'badge waiting', '⏳ cek lokasi'); cb.title = 'Diterima otomatis; lokasinya dicek terhadap rute GPX. Di luar rute akan dihapus.'; cb.style.marginLeft = '6px'; head.appendChild(cb); }
       if (st) {
-        var sb = el('span', 'badge stale', '⚠ diam ' + fmtGap(lastAge(r)));
-        sb.title = 'Titik terakhir diterima ' + fmtTime(last && last.t) + '. Posisi di peta sudah usang.';
+        var sk = staleKind(r);
+        var sb = el('span', 'badge stale' + (sk.sev ? ' check' : ''), sk.text);
+        sb.title = sk.title + ' Titik terakhir diterima ' + fmtTime(last && last.t) + '.';
         sb.style.marginLeft = '6px'; head.appendChild(sb);
         row.className += ' isstale';
       }
@@ -1487,6 +1573,11 @@
       var shb = ico('📤', 'Bagikan hasil lari (gambar rute, jarak, pace, waktu)', function () { shareRun(r); });
       if (r.points.length < 2) shb.disabled = true;
       acts.appendChild(shb);
+      acts.appendChild(ico('🔗', 'Salin link halaman pelari ini (untuk keluarga)', function () {
+        var u = location.origin + '/?runner=' + encodeURIComponent(r.id) + (viewing ? '&event=' + encodeURIComponent(viewing) : '');
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(u).then(function () { toast('Link pelari disalin'); }, function () { prompt('Salin link:', u); });
+        else prompt('Salin link:', u);
+      }));
       if (isAdmin) {
         var cp = el('input', 'cpick'); cp.type = 'color'; cp.value = /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#e6194b'; cp.title = 'Warna pelari';
         cp.addEventListener('click', function (ev) { ev.stopPropagation(); });
@@ -1498,12 +1589,19 @@
           if (confirm('Hapus pelari "' + r.name + '"?')) adminOp({ op: 'removeRunner', id: r.id });
         }));
       }
+      if (bulk.on && isAdmin && !viewing) {
+        var ck = el('input', 'bulkck'); ck.type = 'checkbox'; ck.checked = !!bulk.sel[r.id]; ck.title = 'Pilih untuk dipindah';
+        ck.addEventListener('click', function (ev) { ev.stopPropagation(); });
+        ck.addEventListener('change', function () { if (ck.checked) bulk.sel[r.id] = 1; else delete bulk.sel[r.id]; bulkCount(); });
+        head.insertBefore(ck, head.firstChild);
+      }
       row.appendChild(dot); row.appendChild(head); row.appendChild(acts);
 
       var parts = [];
       if (last) {
         parts.push((r.km || 0).toFixed(2) + ' km');
         parts.push(paceNow(r, last));
+        var etaC = etaOf(r); if (etaC) parts.push('ETA ' + fmtClock(etaC.t) + ' WIB');
         if (r.pace && r.pace.avg) parts.push('rata² ' + fmtSec(r.pace.avg));
         if (r.pace && (r.pace.lapLast || r.pace.lapNow)) parts.push('lap ' + fmtSec(r.pace.lapLast || r.pace.lapNow));
         if (last.hr) parts.push(Math.round(last.hr) + ' bpm');
@@ -1586,6 +1684,7 @@
   // ---- Konfigurasi dari server (pelari + rute) ----
   var cfgError = '', gpxOpened = false;
   function syncRunners(list) {
+    if (soloId) list = list.filter(function (c) { return c.id === soloId; });
     var byId = {}; runners.forEach(function (r) { byId[r.id] = r; });
     var seen = {}, next = [];
     list.forEach(function (c, i) {
@@ -1595,7 +1694,7 @@
         r = { id: c.id, points: [], status: 'waiting', message: '', km: 0, trail: trailPref[c.id] !== false, needTracks: true };
       }
       var recolor = r.color && r.color !== c.color, rename = r.name !== undefined && r.name !== c.name;
-      r.name = c.name; r.color = c.color; r.url = c.url || ''; r.order = i; r.chk = !!c.chk;
+      r.name = c.name; r.color = c.color; r.url = c.url || ''; r.order = i; r.chk = !!c.chk; r.moves = c.moves || [];
       if (recolor) { if (r.line) r.line.setStyle({ color: r.color }); r.drawKey = null; }
       if (r.marker && (recolor || rename)) { r.marker.setIcon(makeIcon(r)); r.marker.setTooltipContent(r.name || 'Pelari'); }
       if (recolor || rename) draw(r);
@@ -1641,6 +1740,12 @@
       if (d.interval && d.interval !== serverInterval) { serverInterval = d.interval; schedule(); } else if (effInterval() !== curEff) schedule();
       $('interval').value = String(serverInterval);
       activeList = d.active || []; eventList = d.events || []; evRoutesMap = d.evRoutes || {}; autoEventId = d.autoEventId || '';
+      if (soloId && !soloSet && !viewing) { // halaman satu pelari: tampilkan event milik pelari itu
+        soloSet = true;
+        var sr = (d.runners || []).filter(function (q) { return q.id === soloId; })[0];
+        if (sr && sr.eventId && activeList.some(function (e) { return e.id === sr.eventId; })) { selEventId = sr.eventId; saveSel(); }
+        else if (!sr) toast('Pelari tidak ditemukan atau event sudah selesai. Buka dari "Event lalu".');
+      }
       pickSel();
       renderMailScript(!!d.emailScript, d.emailScriptSeen || 0, !!d.emailManual);
       renderPending(d.pending || []);
@@ -1758,6 +1863,80 @@
       return res;
     } catch (e) { toast(e.message); return null; }
   }
+  function renderCps() {
+    var box = $('cps'); if (!box) return;
+    var edit = routesEditable();
+    box.hidden = !(cpList.length || edit);
+    $('cps-n').textContent = cpList.length ? '· ' + cpList.length : '';
+    $('cps-admin').hidden = !edit;
+    var sig = JSON.stringify(cpList) + (edit ? 'e' : '') + (cpPick ? 'p' : '');
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    $('cps-note').textContent = cpList.length ? 'Waktu lewat tercatat saat pelari pertama kali masuk radius 120 m dari titik.' : (edit ? 'Belum ada checkpoint. Tambahkan titik (nama + lokasi + batas waktu opsional).' : '');
+    var lst = $('cps-list'); lst.textContent = '';
+    cpList.forEach(function (c) {
+      var row = el('div', 'cprow');
+      row.appendChild(el('span', 'cpn', '🚩 ' + c.name));
+      row.appendChild(el('span', 'cpb', c.cutoff ? 'batas ' + fmtClock(c.cutoff) + ' WIB' : 'tanpa batas'));
+      if (edit) {
+        var x = el('button', 'cpx', '✕'); x.type = 'button'; x.title = 'Hapus checkpoint';
+        x.addEventListener('click', function () { if (confirm('Hapus checkpoint "' + c.name + '"?')) saveCps(cpList.filter(function (q) { return q.id !== c.id; })); });
+        row.appendChild(x);
+      } else row.appendChild(el('span'));
+      lst.appendChild(row);
+    });
+    $('cp-pick').classList.toggle('primary', cpPick);
+  }
+  async function saveCps(items) {
+    var res = await adminOp({ op: 'setCheckpoints', items: items });
+    if (res && res.ok) { liveEventId = null; try { pollLive(); } catch (e) { /* menyusul */ } }
+  }
+  $('cp-pick').addEventListener('click', function () { cpPick = !cpPick; if (cpPick) toast('Klik titik di peta untuk mengisi lokasi'); $('cps').dataset.sig = ''; renderCps(); });
+  map.on('click', function (e) {
+    if (!cpPick) return;
+    cpPick = false; $('cp-lat').value = e.latlng.lat.toFixed(5); $('cp-lon').value = e.latlng.lng.toFixed(5);
+    $('cps').dataset.sig = ''; renderCps();
+  });
+  $('cp-add').addEventListener('click', function () {
+    var lat = parseFloat($('cp-lat').value), lon = parseFloat($('cp-lon').value);
+    if (!isFinite(lat) || !isFinite(lon)) { toast('Isi lokasi (Lat/Lon atau klik di peta)'); return; }
+    var cut = $('cp-cut').value;
+    var item = { name: $('cp-name').value.trim() || ('CP ' + (cpList.length + 1)), lat: lat, lon: lon, cutoff: cut ? wibInputMs(cut) : 0 };
+    saveCps(cpList.concat([item]));
+    $('cp-name').value = ''; $('cp-lat').value = ''; $('cp-lon').value = ''; $('cp-cut').value = '';
+  });
+  var bulkCountEl = null;
+  function bulkCount() { if (bulkCountEl) bulkCountEl.textContent = Object.keys(bulk.sel).length + ' dipilih'; }
+  function bulkBar() {
+    var bar = el('div', 'bulkbar');
+    if (!bulk.on) {
+      var b0 = el('button', '', '☑ Pindah banyak pelari'); b0.type = 'button';
+      b0.addEventListener('click', function () { bulk.on = true; bulk.sel = {}; render(); });
+      bar.appendChild(b0); return bar;
+    }
+    var cur = eventInfo ? eventInfo.id : '';
+    var opts = activeList.filter(function (e) { return e.id !== cur; });
+    var sel = el('select'); sel.title = 'Event tujuan';
+    opts.forEach(function (e) { var o = el('option', '', e.name); o.value = e.id; sel.appendChild(o); });
+    if (bulk.to && opts.some(function (e) { return e.id === bulk.to; })) sel.value = bulk.to; else bulk.to = sel.value;
+    sel.addEventListener('change', function () { bulk.to = sel.value; });
+    bulkCountEl = el('span', '', ''); bar.appendChild(bulkCountEl); bulkCount();
+    var all = el('button', '', 'Semua'); all.type = 'button';
+    all.addEventListener('click', function () { runners.forEach(function (r) { bulk.sel[r.id] = 1; }); render(); });
+    var go = el('button', 'primary', 'Pindahkan'); go.type = 'button';
+    go.addEventListener('click', async function () {
+      var ids = Object.keys(bulk.sel);
+      if (!ids.length) { toast('Pilih pelari dulu'); return; }
+      var to = activeList.filter(function (e) { return e.id === sel.value; })[0];
+      if (!to || !confirm('Pindahkan ' + ids.length + ' pelari ke "' + to.name + '"? Data lari sebelumnya ikut.')) return;
+      var res = await adminOp({ op: 'moveRunner', ids: ids, toEventId: to.id });
+      if (res && res.ok) { toast(res.count + ' pelari dipindah ke "' + res.to + '"' + (res.failed && res.failed.length ? ' (gagal: ' + res.failed.join('; ') + ')' : '')); bulk.on = false; bulk.sel = {}; liveEventId = null; try { pollLive(); } catch (e) { /* menyusul */ } }
+    });
+    var cn = el('button', '', 'Batal'); cn.type = 'button';
+    cn.addEventListener('click', function () { bulk.on = false; bulk.sel = {}; render(); });
+    [sel, all, go, cn].forEach(function (x) { bar.appendChild(x); });
+    return bar;
+  }
   // Pindah pelari ke event/kategori lain tanpa kehilangan data lari yang sudah berjalan (server memindahkan jejak, jarak, pace).
   async function moveRunner(r) {
     var cur = r.eventId || (eventInfo && eventInfo.id) || '';
@@ -1814,6 +1993,7 @@
         r.splits = sp ? sp.l : []; r.splitEnd = sp ? sp.e : 0; r.elev = sp && typeof sp.g === 'number' ? sp.g : null; r.elevEst = !!(sp && sp.ge);
       });
       liveEventId = d.event ? d.event.id : null;
+      setCps(d.cps || []);
       return d;
     } catch (e) { toast('Gagal memuat jejak: ' + e.message); }
     finally { tracksLoading = false; }
@@ -1833,7 +2013,7 @@
         var x = rs[r.id];
         if (!x) { r.status = 'waiting'; r.message = eventInfo ? 'Menunggu data pertama' : 'Belum ada event berjalan'; r.last = null; return; }
         r.status = x.status; r.message = x.message || ''; r.src = x.src; r.note = x.note || '';
-        r.fetchedAt = x.fetchedAt; r.count = x.count; r.km = x.km || 0; r.last = x.last; r.pace = x.pace || null;
+        r.fetchedAt = x.fetchedAt; r.count = x.count; r.km = x.km || 0; r.last = x.last; r.pace = x.pace || null; r.cp = x.cp || {};
         if (x.last) pushPoint(r, x.last);
         mergeSplits(r);
         draw(r);
@@ -1841,12 +2021,13 @@
       if (effInterval() !== curEff) schedule();
       var had = autoFitDone;
       render(); renderEvent();
+      if (tvMode && !tvStarted && runners.length) { tvStarted = true; follow.on = true; follow.rid = null; followTick = Date.now(); followStep(true); followUI(); renderLeaderboard(); }
       if (autoFit && !had && runners.some(function (r) { return r.points.length; })) { autoFitDone = true; fitAll(); }
     } catch (e) {
       runners.forEach(function (r) { if (r.status === 'live') { r.message = 'Tidak bisa menghubungi server'; } });
     }
   }
-  var autoFitDone = false;
+  var autoFitDone = false, tvStarted = false;
 
   function schedule() {
     clearInterval(timer);
@@ -1963,10 +2144,11 @@
       if (!d.event) { toast('Event tidak ditemukan'); return; }
       runners.forEach(eraseRunner);
       viewing = eid;
-      var snap = d.event.runners || [];
+      var snap = (d.event.runners || []).filter(function (c) { return !soloId || c.id === soloId; });
+      setCps(d.cps || []);
       runners = snap.map(function (c, i) {
         var r = { id: c.id, name: c.name, color: c.color, order: i, status: 'ended', message: 'Arsip event', km: c.km || 0, last: c.last || null,
-          count: 0, points: [], trail: true, sum: { firstT: c.firstT, lastT: c.lastT, hourly: c.hourly || [] } };
+          count: 0, points: [], trail: true, cp: c.cp || {}, moves: c.moves || [], sum: { firstT: c.firstT, lastT: c.lastT, hourly: c.hourly || [] } };
         r.points = (d.tracks[c.id] || []).map(function (q) { return { t: q[0] * 1000, lat: q[1], lon: q[2] }; });
         var sp = (d.splits || {})[c.id];
         r.splits = sp ? sp.l : []; r.splitEnd = sp ? sp.e : 0; r.elev = sp && typeof sp.g === 'number' ? sp.g : null; r.elevEst = !!(sp && sp.ge);
@@ -2240,6 +2422,27 @@
     rd.onload = function () { $('json').value = rd.result; importText(String(rd.result)); input.value = ''; };
     rd.onerror = function () { ioMsg('Gagal membaca file', true); };
     rd.readAsText(f);
+  });
+  $('exp-csv').addEventListener('click', function () {
+    var rows = ranked(), q = function (v) { return '"' + String(v === undefined || v === null ? '' : v).replace(/"/g, '""') + '"'; };
+    var head = ['Peringkat', 'Nama', 'Status', 'Jarak (km)', 'Mulai (WIB)', 'Titik terakhir (WIB)', 'Durasi', 'Pace rata-rata (/km)'];
+    cpList.forEach(function (c) { head.push('Lewat ' + c.name + ' (WIB)'); });
+    head.push('Event');
+    var lines = [head.map(q).join(',')];
+    rows.forEach(function (r, i) {
+      var f = r.sum && r.sum.firstT ? r.sum.firstT : (r.points[0] && r.points[0].t) || 0;
+      var l = r.sum && r.sum.lastT ? r.sum.lastT : (lastOf(r) && lastOf(r).t) || 0;
+      var dur = f && l ? l - f : 0, km = r.km || 0;
+      var pace = r.pace && r.pace.avg ? r.pace.avg : (km > 0.1 && dur ? dur / 1000 / km : 0);
+      var cols = [i + 1, r.name, r.status === 'ended' ? 'selesai' : r.status, km.toFixed(2), f ? fmtTime(f) : '', l ? fmtTime(l) : '', dur ? fmtHMS(dur) : '', pace ? fmtSec(pace) : ''];
+      cpList.forEach(function (c) { cols.push(r.cp && r.cp[c.id] ? fmtClock(r.cp[c.id], true) : ''); });
+      cols.push(shareEventName());
+      lines.push(cols.map(q).join(','));
+    });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'hasil-' + (shareEventName() || 'event').replace(/[^\w.-]+/g, '_') + '.csv';
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   });
   $('exp-file').addEventListener('click', function () {
     var text = exportJSON();
