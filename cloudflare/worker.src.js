@@ -280,11 +280,20 @@ function safeEq(a, b) {
   for (let i = 0; i < Math.max(a.length, b.length); i++) x |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
   return x === 0;
 }
-const keyFor = (env, iat) => (env && env.AUTH_SECRET) || 'k:' + passFor(iat);
+// Keamanan: secret ADMIN_PASSWORD (password tetap) dan AUTH_SECRET (kunci tanda tangan token, min. 16 karakter).
+// MASA TRANSISI: selama ADMIN_PASSWORD belum diisi, password lama (admin+jam WIB) tetap diterima dan admin diberi peringatan.
+// Begitu ADMIN_PASSWORD diisi, password lama MATI dan AUTH_SECRET menjadi wajib (tanpa itu login ditolak 503).
+const hasAuthSecret = (env) => !!(env && typeof env.AUTH_SECRET === 'string' && env.AUTH_SECRET.length >= 16);
+const strictAuth = (env) => !!(env && typeof env.ADMIN_PASSWORD === 'string' && env.ADMIN_PASSWORD.length > 0);
+const secWarn = (env) => { const w = []; if (!strictAuth(env)) w.push('ADMIN_PASSWORD'); if (!hasAuthSecret(env)) w.push('AUTH_SECRET'); return w; };
+const keyFor = (env, iat) => hasAuthSecret(env) ? env.AUTH_SECRET : (strictAuth(env) ? null : 'k:' + passFor(iat));
 async function login(env, user, pass) {
   if (String(user || '').trim().toLowerCase() !== 'admin') return null;
   const now = Date.now();
-  if (![now, now - 3600000].some((ts) => safeEq(String(pass || '').trim(), passFor(ts)))) return null;
+  if (strictAuth(env)) {
+    if (!hasAuthSecret(env)) return { error: 'AUTH_SECRET belum diisi (min. 16 karakter) di Cloudflare. Login admin dinonaktifkan sampai diisi.' };
+    if (!safeEq(String(pass || '').trim(), env.ADMIN_PASSWORD)) return null;
+  } else if (![now, now - 3600000].some((ts) => safeEq(String(pass || '').trim(), passFor(ts)))) return null;
   const exp = now + 24 * 3600000;
   const payload = now + '.' + exp;
   return { token: payload + '.' + (await hmacHex(keyFor(env, now), payload)), exp };
@@ -294,7 +303,9 @@ async function isAdmin(request, env) {
   if (!m) return false;
   const iat = +m[1], exp = +m[2], now = Date.now();
   if (exp < now || exp - iat > 25 * 3600000 || iat > now + 60000) return false;
-  return safeEq(m[3], await hmacHex(keyFor(env, iat), m[1] + '.' + m[2]));
+  const key = keyFor(env, iat);
+  if (!key) return false;
+  return safeEq(m[3], await hmacHex(key, m[1] + '.' + m[2]));
 }
 
 // ---------------- Penyimpanan di server (Durable Object) ----------------
@@ -1673,6 +1684,7 @@ export default {
         const g = await storeCall(env, { op: 'loginCheck', ip }).catch(() => null);
         if (g && g.blocked) return fail('Terlalu banyak percobaan login. Coba lagi dalam ' + Math.max(1, Math.ceil(g.wait / 60000)) + ' menit', 429);
         const t = await login(env, b.user, b.pass);
+        if (t && t.error) return fail(t.error, 503);
         if (!t) { await storeCall(env, { op: 'loginFail', ip }).catch(() => null); await new Promise((r) => setTimeout(r, 600)); return fail('User atau password salah', 401); }
         if (g && g.n) await storeCall(env, { op: 'loginOk', ip }).catch(() => null);
         return jsonRes(t);
@@ -1685,7 +1697,7 @@ export default {
         const runners = admin ? st.runners : st.runners.filter((r) => !r.chk).map((r) => ({ id: r.id, name: r.name, color: r.color, eventId: r.eventId, moves: r.moves || [] }));
         const useGpx = !(st.settings && st.settings.useGpx === false);
         const showRoutes = admin || useGpx; // tamu tidak menerima rute bila admin mematikan GPX
-        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? emailOn(st.settings, st.active) : undefined, emailManual: admin ? !!(st.settings && st.settings.emailOverride && st.settings.emailOverride.base === emailAuto(st.active)) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, cfgVer: (st.settings && st.settings.cfgVer) || 0, interval: (st.settings && st.settings.interval) || 30, corosFast: !!(st.settings && st.settings.corosFast), active: st.active || [], events: st.events || [] });
+        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? emailOn(st.settings, st.active) : undefined, emailManual: admin ? !!(st.settings && st.settings.emailOverride && st.settings.emailOverride.base === emailAuto(st.active)) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, secWarn: admin ? secWarn(env) : undefined, cfgVer: (st.settings && st.settings.cfgVer) || 0, interval: (st.settings && st.settings.interval) || 30, corosFast: !!(st.settings && st.settings.corosFast), active: st.active || [], events: st.events || [] });
       }
       if (u.pathname === '/api/route') {
         if (!(await isAdmin(request, env))) {

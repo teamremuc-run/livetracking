@@ -114,6 +114,22 @@
   details[open] > summary { border-bottom: 1px solid var(--line-soft); margin-bottom: 10px; }
   details#ev-new > summary { color: var(--accent-text); }
   details#ev-new { border: 0; padding: 0; margin: 0; background: none; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 6px 0; }
+  .seg button { flex: 1; border: 0; border-radius: 0; background: transparent; padding: 7px 8px; cursor: pointer; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  #eventbox form .hint, #eventbox .hint { font-size: 12px; color: var(--muted); line-height: 1.45; white-space: pre-line; }
+  #eventbox form .err { color: #ff6b6b; font-size: 12.5px; }
+  #eventbox textarea { width: 100%; box-sizing: border-box; font: inherit; }
+  #grp-rows { gap: 8px; }
+  #grp-rows .grp-row { display: grid; grid-template-columns: 1fr 110px; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+  #grp-rows .grp-row label { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--muted); min-width: 0; }
+  #grp-rows .grp-row input { width: 100%; box-sizing: border-box; min-width: 0; }
+  #grp-rows .g-head { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; color: var(--fg); font-weight: 600; }
+  #grp-rows .g-full { grid-column: 1 / -1; }
+  #grp-rows .g-prev { font-size: 12px; color: var(--muted); min-height: 1em; }
+  #grp-rows .g-opt > summary { font-size: 12.5px; color: var(--muted); cursor: pointer; }
+  #grp-form .grp-win { display: flex; gap: 6px; }
+  #grp-form .grp-win input { flex: 1; min-width: 0; }
   details#ev-new > summary { padding: 6px 0; }
   details#io textarea { width: 100%; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; margin-bottom: 8px; resize: vertical; }
   details#gpx, details#io, details#pend { padding-bottom: 1px; }
@@ -385,6 +401,7 @@
       <button id="push-test" type="button" hidden>Tes</button>
       <button id="logout" type="button" hidden>Keluar</button>
     </div>
+    <div class="alert" id="secwarn" hidden role="alert"></div>
     <form id="login" hidden autocomplete="on">
       <input id="lg-user" placeholder="User" autocomplete="username" autocapitalize="none" required>
       <input id="lg-pass" type="password" placeholder="Password" autocomplete="current-password" required>
@@ -397,13 +414,35 @@
     </form>
     <div id="eventbox">
       <div class="evline" id="evline"></div>
-      <details id="ev-new" hidden><summary>＋ Buat event baru (bisa beberapa event berjalan bersamaan)</summary>
+      <details id="ev-new" hidden><summary>＋ Buat event</summary>
+      <div class="seg" id="ev-mode"><button type="button" data-m="single" class="on">Satu event</button><button type="button" data-m="multi">Beberapa kategori</button></div>
       <form id="event-start">
-        <input id="ev-name" placeholder="Nama event, mis. Jakarta 30 Jam" maxlength="60" autocomplete="off">
-        <label class="evt">Mulai, WIB 24 jam (kosongkan = sekarang)<input id="ev-start-at" type="datetime-local"></label>
-        <label class="evt">Selesai otomatis, WIB (opsional)<input id="ev-end-at" type="datetime-local"></label>
+        <label class="evt">Nama event<input id="ev-name" placeholder="mis. Jakarta 30 Jam" maxlength="60" autocomplete="off"></label>
+        <div class="evt">Mulai
+          <div class="seg" id="ev-when"><button type="button" data-w="now" class="on">Sekarang</button><button type="button" data-w="later">Jadwalkan</button></div>
+          <input id="ev-start-at" type="datetime-local" hidden aria-label="Jam mulai (WIB)">
+        </div>
+        <label class="evt">Batas waktu / COT dalam jam (opsional)<input id="ev-cot" type="number" min="1" max="336" step="0.5" inputmode="decimal" placeholder="kosong = diakhiri manual"></label>
         <label class="evt" title="Rute GPX milik event ini. Opsional. GPX hanya bisa diunggah di sini (buat event) atau lewat Edit event.">Rute GPX (opsional)<input id="ev-gpx" type="file" accept=".gpx,.xml,application/gpx+xml,text/xml" multiple></label>
+        <div class="evt hint" id="ev-prev"></div>
         <button class="primary" id="ev-go" type="submit">Mulai event</button>
+      </form>
+      <form id="grp-form" hidden>
+        <label class="evt">Nama event<input id="grp-name" placeholder="mis. Siksorogo Lawu Ultra 2026" maxlength="50" autocomplete="off"></label>
+        <div id="grp-rows" class="evt"></div>
+        <div class="row grp-tools"><button type="button" id="grp-add">＋ Tambah kategori</button><button type="button" id="grp-paste-btn">Tempel jadwal</button></div>
+        <div id="grp-paste" class="evt" hidden>
+          <textarea id="grp-paste-txt" rows="5" placeholder="Satu kategori per baris: nama, tanggal jam (WIB), COT jam&#10;120K, 2026-12-04 20:00, 36&#10;80K, 2026-12-04 22:00, 24"></textarea>
+          <button type="button" id="grp-paste-go">Isi kategori dari teks</button>
+        </div>
+        <details class="evt" id="grp-adv"><summary>Pemilahan otomatis pelari</summary>
+          <div class="hint">Pelari dipilah ke kategori lewat: (1) alamat email tujuan bertag, mis. <b>live+30k@…</b>; (2) kata kunci kategori di nama, mis. "Budi 30K"; (3) jendela jam start bila hanya satu kategori yang cocok. Kategori berjam start sama hanya bisa dibedakan oleh (1) dan (2). Yang tidak pasti menunggu Anda dengan saran kategori.</div>
+          <label class="evt">Jendela start otomatis (menit sebelum / sesudah jam start)
+            <span class="grp-win"><input id="grp-wb" type="number" min="0" max="180" value="30"><input id="grp-wa" type="number" min="0" max="180" value="30"></span>
+          </label>
+        </details>
+        <div class="evt err" id="grp-err" hidden></div>
+        <button class="primary" type="submit">Buat semua kategori</button>
       </form></details>
       <details id="ev-edit-box" hidden><summary>Edit event ini</summary>
       <form id="event-edit">
@@ -457,7 +496,6 @@
           <option value="60">60 dtk</option>
         </select>
       </label>
-      <button id="fit" type="button">Lihat semua</button>
       <button id="pause" type="button">Jeda</button>
     </div>
     <details id="gpx">
@@ -1748,6 +1786,12 @@
       }
       pickSel();
       renderMailScript(!!d.emailScript, d.emailScriptSeen || 0, !!d.emailManual);
+      (function (w) { // peringatan keamanan: secret belum diisi di Cloudflare (hanya admin menerima daftar ini)
+        var sw = $('secwarn'); if (!sw) return;
+        w = (isAdmin && d.secWarn) || [];
+        sw.hidden = !w.length;
+        sw.textContent = w.length ? '🔒 Keamanan: secret ' + w.join(' dan ') + ' belum diisi di Cloudflare (Settings → Variables and Secrets). ' + (w.indexOf('ADMIN_PASSWORD') >= 0 ? 'Login masih memakai password lama berbasis jam yang mudah ditebak.' : 'Token login belum dilindungi kunci rahasia.') : '';
+      })();
       renderPending(d.pending || []);
       renderQlog(d.qlog || []);
       gpxOn = d.useGpx !== false;
@@ -1795,7 +1839,7 @@
     var box = $('pend-list');
     // jangan bangun ulang saat admin sedang mengetik nama / memilih event di antrean
     var evSig = activeList.map(function (e) { return e.id + e.name + e.status; }).join('|') + '#' + (eventInfo ? eventInfo.id : '');
-    var sig = evSig + JSON.stringify(items.map(function (p) { return [p.id, JSON.stringify(p.dups || {}), p.why || '', p.named === false]; }));
+    var sig = evSig + JSON.stringify(items.map(function (p) { return [p.id, JSON.stringify(p.dups || {}), p.why || '', p.named === false, JSON.stringify(p.cand || [])]; }));
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
     box.textContent = '';
@@ -1811,12 +1855,23 @@
       nm.value = p.name; nm.maxLength = 60; nm.style.width = '100%'; nm.style.margin = '6px 0';
       card.appendChild(nm);
       // Pilih event tujuan (permintaan ini hanya masuk ke SATU event), atau buat event baru saat itu juga.
+      if (p.cand && p.cand.length) { // event lanjutan: saran kategori, satu ketuk untuk menerima
+        card.appendChild(el('div', 'stats', 'Saran kategori:'));
+        var sg = el('div', 'row'); sg.style.margin = '0 0 6px';
+        p.cand.forEach(function (id) {
+          var ce = activeList.filter(function (e) { return e.id === id; })[0]; if (!ce) return;
+          var cb = el('button', '', 'Masuk ' + (ce.cat || ce.name)); cb.type = 'button';
+          cb.addEventListener('click', function () { adminOp({ op: 'approvePending', id: p.id, name: nm.value, color: randomColor(), eventId: id }); });
+          sg.appendChild(cb);
+        });
+        card.appendChild(sg);
+      }
       card.appendChild(el('div', 'stats', 'Masukkan ke event:'));
       var evSelEl = document.createElement('select');
       evSelEl.style.margin = '0 0 6px'; evSelEl.style.maxWidth = '100%';
       activeList.forEach(function (e) { var o = el('option', null, (e.status === 'running' ? '● ' : '⏱ ') + e.name); o.value = e.id; evSelEl.appendChild(o); });
       var onew = el('option', null, '＋ Event baru…'); onew.value = '__new__'; evSelEl.appendChild(onew);
-      evSelEl.value = eventInfo ? eventInfo.id : '__new__';
+      evSelEl.value = (p.cand && p.cand.length && activeList.some(function (e) { return e.id === p.cand[0]; })) ? p.cand[0] : (eventInfo ? eventInfo.id : '__new__');
       card.appendChild(evSelEl);
       var newEv = document.createElement('input');
       newEv.placeholder = 'Nama event baru (langsung dimulai)'; newEv.maxLength = 60; newEv.style.width = '100%'; newEv.style.margin = '0 0 6px';
@@ -2210,21 +2265,125 @@
     await leaveArchive();
     await adminOp({ op: 'deleteEvent', id: id });
   });
+  // ---- Buat event: satu panel, dua mode (satu event / beberapa kategori). Semua jam diisi dalam WIB. ----
+  function wibMs(v) { return v ? wibInputMs(v) : NaN; } // isi datetime-local = WIB (helper WIB zip baru)
+  var HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  function wibTxt(ms) { var d = wib(ms); return HARI[d.getUTCDay()] + ', ' + d.getUTCDate() + ' ' + BLN[d.getUTCMonth()].slice(0, 3) + ' ' + fmtClock(ms) + ' WIB'; }
+  function segSet(box, attr, val) { Array.prototype.forEach.call(box.children, function (b) { b.classList.toggle('on', b.getAttribute(attr) === val); }); }
+  var evWhen = 'now';
+  function evPreview() {
+    var cot = parseFloat($('ev-cot').value), st = evWhen === 'later' ? wibMs($('ev-start-at').value) : Date.now(), out = [];
+    out.push(evWhen === 'later' ? (st > 0 ? 'Mulai ' + wibTxt(st) : 'Pilih jam mulai') : 'Mulai begitu tombol ditekan');
+    if (cot > 0 && st > 0) out.push('Berakhir otomatis ' + wibTxt(st + cot * 3600000) + ' (COT ' + cot + ' jam)');
+    $('ev-prev').textContent = out.join('\n');
+    $('ev-go').textContent = evWhen === 'later' ? 'Jadwalkan event' : 'Mulai event';
+  }
+  Array.prototype.forEach.call($('ev-when').children, function (b) {
+    b.addEventListener('click', function () {
+      evWhen = b.getAttribute('data-w'); segSet($('ev-when'), 'data-w', evWhen);
+      $('ev-start-at').hidden = evWhen !== 'later';
+      if (evWhen === 'later' && !$('ev-start-at').value) { var d = new Date(Date.now() + 7 * 3600000 + 3600000); d.setUTCMinutes(0, 0, 0); $('ev-start-at').value = d.toISOString().slice(0, 16); } // bawaan: jam bulat berikutnya (WIB)
+      evPreview();
+    });
+  });
+  ['ev-start-at', 'ev-cot'].forEach(function (id) { $(id).addEventListener('input', evPreview); });
+  evPreview();
+  Array.prototype.forEach.call($('ev-mode').children, function (b) {
+    b.addEventListener('click', function () {
+      var m = b.getAttribute('data-m'); segSet($('ev-mode'), 'data-m', m);
+      $('event-start').hidden = m !== 'single'; $('grp-form').hidden = m !== 'multi';
+    });
+  });
+
+  function grpErr(msg) { $('grp-err').hidden = !msg; $('grp-err').textContent = msg || ''; }
+  function grpRows() {
+    return Array.prototype.slice.call($('grp-rows').children).map(function (d) {
+      var q = function (c) { return d.querySelector(c); };
+      return { cat: q('.g-cat').value.trim(), startAt: wibMs(q('.g-start').value), cotH: parseFloat(q('.g-cot').value), tag: q('.g-tag').value.trim(), files: Array.prototype.slice.call(q('.g-gpx').files || []), row: d };
+    });
+  }
+  function grpRefresh() {
+    grpRows().forEach(function (r, i) {
+      r.row.querySelector('.g-title').textContent = 'Kategori ' + (i + 1) + (r.cat ? ' · ' + r.cat : '');
+      r.row.querySelector('.g-tag').placeholder = 'bawaan: ' + (r.cat.toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'nama kategori');
+      r.row.querySelector('.g-prev').textContent = (r.startAt > 0 && r.cotH > 0) ? 'Start ' + wibTxt(r.startAt) + ' → COT ' + wibTxt(r.startAt + r.cotH * 3600000) : (r.startAt > 0 ? 'Start ' + wibTxt(r.startAt) : '');
+    });
+  }
+  function grpAddRow(v) {
+    var d = el('div', 'grp-row');
+    d.innerHTML = '<div class="g-head"><span class="g-title"></span><button type="button" class="g-rm" title="Hapus kategori ini">✕ Hapus</button></div>' +
+      '<label>Kategori<input class="g-cat" maxlength="20" autocomplete="off" placeholder="mis. 120K"></label>' +
+      '<label>COT (jam)<input class="g-cot" type="number" min="1" max="168" step="0.5" inputmode="decimal" placeholder="36"></label>' +
+      '<label class="g-full">Jam start / flag off (WIB)<input class="g-start" type="datetime-local"></label>' +
+      '<div class="g-prev g-full"></div>' +
+      '<details class="g-opt g-full"><summary>Opsional: tag email &amp; rute GPX kategori ini</summary>' +
+      '<label>Tag email (live+<i>tag</i>@…)<input class="g-tag" maxlength="20" autocomplete="off"></label>' +
+      '<label>Rute GPX<input class="g-gpx" type="file" accept=".gpx,.xml,application/gpx+xml,text/xml" multiple></label></details>';
+    d.querySelector('.g-rm').addEventListener('click', function () { d.remove(); grpRefresh(); });
+    Array.prototype.forEach.call(d.querySelectorAll('input'), function (x) { x.addEventListener('input', grpRefresh); });
+    if (v) { d.querySelector('.g-cat').value = v.cat; d.querySelector('.g-start').value = v.start; d.querySelector('.g-cot').value = v.cot; }
+    $('grp-rows').appendChild(d); grpRefresh(); return d;
+  }
+  grpAddRow(); grpAddRow();
+  $('grp-add').addEventListener('click', function () { var d = grpAddRow(); d.querySelector('.g-cat').focus(); });
+  $('grp-paste-btn').addEventListener('click', function () { $('grp-paste').hidden = !$('grp-paste').hidden; });
+  function parseSched(line) { // "120K, 2026-12-04 20:00, 36" atau "50K | 05/12/2026 00:00 | 17 jam"
+    var p = line.split(/[,\t|;]/).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (p.length < 3) return null;
+    var dm = /(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2})[:.](\d{2})/.exec(p[1]), start;
+    if (dm) start = dm[1] + '-' + ('0' + dm[2]).slice(-2) + '-' + ('0' + dm[3]).slice(-2) + 'T' + ('0' + dm[4]).slice(-2) + ':' + dm[5];
+    else { dm = /(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})\s+(\d{1,2})[:.](\d{2})/.exec(p[1]); if (dm) start = dm[3] + '-' + ('0' + dm[2]).slice(-2) + '-' + ('0' + dm[1]).slice(-2) + 'T' + ('0' + dm[4]).slice(-2) + ':' + dm[5]; }
+    var cot = parseFloat(String(p[2]).replace(',', '.'));
+    return start && cot > 0 ? { cat: p[0].slice(0, 20), start: start, cot: cot } : null;
+  }
+  $('grp-paste-go').addEventListener('click', function () {
+    var lines = $('grp-paste-txt').value.split('\n').map(function (l) { return l.trim(); }).filter(Boolean), ok = [], bad = [];
+    lines.forEach(function (l) { var r = parseSched(l); if (r) ok.push(r); else bad.push(l); });
+    if (bad.length) { grpErr('Baris tidak terbaca: "' + bad[0] + '". Format: nama, 2026-12-04 20:00, COT jam'); return; }
+    if (!ok.length) { grpErr('Tempel dulu jadwalnya'); return; }
+    grpErr(''); $('grp-rows').textContent = ''; ok.forEach(grpAddRow);
+    $('grp-paste').hidden = true; $('grp-paste-txt').value = '';
+  });
+  $('grp-form').addEventListener('submit', async function (ev) {
+    ev.preventDefault(); grpErr('');
+    var name = $('grp-name').value.trim();
+    if (!name) { grpErr('Isi nama event'); $('grp-name').focus(); return; }
+    var rows = grpRows().filter(function (r) { return r.cat || r.cotH > 0 || r.startAt > 0; });
+    if (!rows.length) { grpErr('Isi minimal satu kategori'); return; }
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i], n = 'Kategori ' + (i + 1) + (r.cat ? ' (' + r.cat + ')' : '');
+      if (!r.cat) { grpErr(n + ': nama kategori belum diisi'); r.row.querySelector('.g-cat').focus(); return; }
+      if (!(r.startAt > 0)) { grpErr(n + ': jam start belum diisi'); r.row.querySelector('.g-start').focus(); return; }
+      if (!(r.cotH > 0)) { grpErr(n + ': COT (jam) belum diisi'); r.row.querySelector('.g-cot').focus(); return; }
+      for (var gi = 0; gi < r.files.length; gi++) { try { parseGpx(await r.files[gi].text(), r.files[gi].name); } catch (e) { grpErr(n + ': ' + r.files[gi].name + ' - ' + e.message); return; } }
+    }
+    var res = await adminOp({ op: 'startGroup', name: name, winBefore: +$('grp-wb').value || 0, winAfter: +$('grp-wa').value || 0,
+      cats: rows.map(function (r) { return { cat: r.cat, startAt: r.startAt, cotH: r.cotH, tag: r.tag }; }) });
+    if (!res) return;
+    for (var k = 0; k < rows.length; k++) if (rows[k].files.length && res.ids && res.ids[k]) await uploadGpx(rows[k].files, res.ids[k]);
+    $('grp-name').value = ''; $('grp-rows').textContent = ''; grpAddRow(); grpAddRow();
+    toast(rows.length + ' kategori dibuat' + (res.scheduled ? ' (' + res.scheduled + ' terjadwal, server memulai otomatis)' : ''));
+  });
   $('event-start').addEventListener('submit', async function (ev) {
     ev.preventDefault();
     var name = $('ev-name').value.trim();
-    if (!name) { toast('Isi nama event'); return; }
+    if (!name) { toast('Isi nama event'); $('ev-name').focus(); return; }
     var body = { op: 'startEvent', name: name };
-    var sa = $('ev-start-at').value, ea = $('ev-end-at').value;
-    if (sa) body.startAt = wibInputMs(sa);
-    if (ea) body.endAt = wibInputMs(ea);
+    if (evWhen === 'later') {
+      var sa = wibMs($('ev-start-at').value);
+      if (!(sa > 0)) { toast('Pilih jam mulai'); return; }
+      body.startAt = sa;
+    }
+    var cot = parseFloat($('ev-cot').value);
+    if (cot > 0) body.endAt = (body.startAt || Date.now()) + Math.round(cot * 3600000);
     var gin = $('ev-gpx'), gfiles = Array.prototype.slice.call(gin.files || []);
     for (var gi = 0; gi < gfiles.length; gi++) { // periksa GPX dulu supaya event tidak dibuat bila file rusak
       try { parseGpx(await gfiles[gi].text(), gfiles[gi].name); } catch (e) { toast(gfiles[gi].name + ': ' + e.message); return; }
     }
     var r = await adminOp(body);
     if (r) {
-      $('ev-name').value = ''; $('ev-start-at').value = ''; $('ev-end-at').value = ''; autoFitDone = false;
+      $('ev-name').value = ''; $('ev-cot').value = ''; $('ev-start-at').value = ''; autoFitDone = false;
+      evWhen = 'now'; segSet($('ev-when'), 'data-w', 'now'); $('ev-start-at').hidden = true; evPreview();
       if (r.scheduled) toast('Event dijadwalkan; server memulai otomatis');
       if (gfiles.length) await uploadGpx(gfiles);
       gin.value = '';
@@ -2508,13 +2667,13 @@
     }
     return { name: name, km: km / 1000, segs: segs, wpts: wpts, color: randomColor() };
   }
-  async function uploadGpx(files) {
+  async function uploadGpx(files, eid) { // eid: event tujuan (bawaan: event yang sedang ditampilkan)
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
       if (f.size > 20 * 1024 * 1024) { toast(f.name + ': file terlalu besar (maks 20 MB)'); continue; }
       try {
         var rt = parseGpx(await f.text(), f.name);
-        var res = await adminOp({ op: 'addRoute', route: rt });
+        var res = await adminOp(eid ? { op: 'addRoute', route: rt, eventId: eid } : { op: 'addRoute', route: rt });
         if (res) {
           toast('Rute "' + rt.name + '" (' + rt.km.toFixed(1) + ' km) disimpan');
           var nr = routes.filter(function (x) { return x.id === res.id; })[0];
@@ -2536,7 +2695,17 @@
   $('coros-fast').addEventListener('change', function () { adminOp({ op: 'setSettings', corosFast: this.checked }); });
   $('gpx-use').addEventListener('change', function () { adminOp({ op: 'setSettings', useGpx: this.checked }); });
   $('interval').addEventListener('change', function () { adminOp({ op: 'setSettings', interval: +$('interval').value }); });
-  $('fit').addEventListener('click', fitAll);
+  var FitCtl = L.Control.extend({ // pengganti tombol "Lihat semua": ikon kecil di peta
+    options: { position: 'topleft' },
+    onAdd: function () {
+      var c = L.DomUtil.create('div', 'leaflet-bar'), a = L.DomUtil.create('a', '', c);
+      a.href = '#'; a.title = 'Lihat semua pelari dan rute'; a.setAttribute('role', 'button'); a.setAttribute('aria-label', 'Lihat semua pelari dan rute');
+      a.textContent = '⤢'; a.style.cssText = 'font-size:18px;line-height:30px;text-align:center;';
+      L.DomEvent.on(a, 'click', function (e) { L.DomEvent.stop(e); fitAll(); });
+      return c;
+    }
+  });
+  new FitCtl().addTo(map);
   $('pause').addEventListener('click', function () {
     paused = !paused; this.textContent = paused ? 'Lanjut' : 'Jeda';
   });

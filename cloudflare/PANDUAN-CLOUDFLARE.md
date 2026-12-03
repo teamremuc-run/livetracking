@@ -6,12 +6,14 @@ Setelah mengubah `cloudflare/index.html`, `parse.js`, atau `worker.src.js`, jala
 ## Peran pengguna
 - **Tamu**: hanya melihat peta, daftar pelari, detail, jejak, dan rute GPX. Tamu tidak pernah menerima link/token pelari.
 - **Admin**: menambah/mengubah/menghapus pelari, mengubah warna, impor/ekspor JSON, unggah/hapus GPX, memilih rute acuan urutan.
-- Login: user `admin`, password `admin` + `hhddmm` menurut waktu WIB (UTC+7).
-  Contoh: 20 Nov pukul 06.xx -> `admin062011`. Jam sebelumnya juga diterima (agar tidak gagal saat pergantian jam).
-  Sesi login berlaku 24 jam di browser itu.
-- Keamanan: pola password ini bisa ditebak oleh orang yang tahu polanya. Untuk memperkuat token sesi, tambahkan
-  secret `AUTH_SECRET` (Workers -> Settings -> Variables and Secrets -> Add, tipe Secret, isi teks acak panjang).
-  Password tetap sama, tetapi token tidak lagi bisa dihitung dari pola.
+- Login: user `admin`. Password = isi secret `ADMIN_PASSWORD` (password tetap yang Anda pilih sendiri). Sesi login berlaku 24 jam di browser itu.
+- **Wajib diisi di Cloudflare** (Workers -> Settings -> Variables and Secrets -> Add, tipe **Secret**; jangan tulis nilainya di repo):
+  - `ADMIN_PASSWORD`: password admin, panjang dan acak (mis. 4 kata acak).
+  - `AUTH_SECRET`: teks acak min. 16 karakter (disarankan 40+), kunci tanda tangan token sesi.
+  - `INGEST_SECRET`: rahasia untuk Google Apps Script (email live track).
+- Masa transisi: selama `ADMIN_PASSWORD` belum diisi, password lama (`admin` + `hhddmm` WIB) masih diterima dan admin melihat peringatan merah di panel. Begitu `ADMIN_PASSWORD` diisi, password lama mati dan `AUTH_SECRET` wajib; tanpa itu login ditolak dengan pesan jelas.
+- Mengganti `AUTH_SECRET` atau `ADMIN_PASSWORD` membuat semua admin yang sedang login harus login ulang.
+- Batas percobaan: 5 salah dalam 15 menit dari satu IP -> diblokir 15 menit.
 
 ## Penyimpanan di server
 Daftar pelari dan rute GPX disimpan di Durable Object `Store` (tersedia di paket gratis, versi SQLite).

@@ -52,6 +52,7 @@ function processLiveTrackEmails() {
         messageId: id,
         fromName: from.name,
         senderEmail: from.email,
+        to: msg.getTo() || '', // alamat tujuan: dipakai memilah kategori lewat tag "+30k" (event lanjutan)
         platform: found.platform,
         liveTrackUrl: found.url,
         url: found.url,
