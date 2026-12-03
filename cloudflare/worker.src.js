@@ -449,6 +449,39 @@ async function loadRunners(s, evs) {
   if (ch) await s.put('runners', rs);
   return rs;
 }
+// ---- Event lanjutan: satu grup berisi beberapa kategori (tiap kategori = satu event dengan jam start & COT sendiri) ----
+// Permintaan baru dipilah otomatis ke kategori dengan sinyal bertingkat: (1) alamat email tujuan ber-tag "+30k", (2) kata kunci di nama/subjek
+// ("Budi 30K"), (3) jendela jam start (default 30 menit sebelum s/d 30 menit sesudah flag off, bila hanya satu kategori yang cocok).
+// Selain itu permintaan menunggu admin dengan daftar kandidat. Kategori dengan jam start sama hanya bisa dibedakan oleh (1) dan (2).
+function plusTags(to) { // semua tag "+xxx" pada alamat tujuan email, huruf kecil
+  const out = [], re = /\+([a-z0-9_-]{1,20})@/gi; let m;
+  while ((m = re.exec(String(to || ''))) && out.length < 5) out.push(m[1].toLowerCase());
+  return out;
+}
+function kwHit(ev, text) { // kategori disebut di teks: "30K", "30 k", "30km", atau kata kunci kustom
+  const toks = [ev.cat].concat(ev.kw || []).filter(Boolean).map((x) => String(x).toLowerCase().trim());
+  for (const t of toks) {
+    const m = /^(\d+)\s*k(?:m)?$/.exec(t);
+    const re = m ? new RegExp('(^|[^a-z0-9])' + m[1] + '\\s*k(m)?([^a-z0-9]|$)') : new RegExp('(^|[^a-z0-9])' + t.replace(/[^a-z0-9]+/g, '[^a-z0-9]*') + '([^a-z0-9]|$)');
+    if (re.test(text)) return true;
+  }
+  return false;
+}
+const grpLive = (e) => e.grp && (e.status === 'running' || e.status === 'scheduled');
+function classifyPending(p, evs, now) { // -> { ev, how } bila pasti, atau { cand: [id...], why } bila ambigu
+  const gev = evs.filter(grpLive);
+  const t0 = (e) => e.startedAt || e.startAt || now;
+  const label = (e) => e.cat || e.name;
+  for (const tg of (p.tags || [])) { const m = gev.filter((e) => e.tag === tg); if (m.length === 1) return { ev: m[0], how: 'alamat email tujuan +' + tg }; }
+  const text = (String(p.name || '') + ' ' + String(p.subject || '')).toLowerCase();
+  const byKw = gev.filter((e) => kwHit(e, text));
+  if (byKw.length === 1) return { ev: byKw[0], how: 'kata kunci "' + label(byKw[0]) + '" di nama/subjek' };
+  const pool = byKw.length ? byKw : gev;
+  const inWin = pool.filter((e) => now >= t0(e) - e.grp.wb * 60000 && now <= t0(e) + e.grp.wa * 60000);
+  if (inWin.length === 1) return { ev: inWin[0], how: 'masuk dalam jendela start ' + label(inWin[0]) };
+  const list = (inWin.length ? inWin : pool).slice().sort((a, b) => Math.abs(now - t0(a)) - Math.abs(now - t0(b)));
+  return { cand: list.map((e) => e.id).slice(0, 6), why: 'kategori belum pasti (kandidat: ' + list.slice(0, 6).map(label).join(', ') + ')' };
+}
 // Event tujuan terima-otomatis: SATU event saja. 'off' = dimatikan; pilihan admin bila event itu berjalan; selain itu event berjalan tertua.
 function autoTarget(evs, settings) {
   const running = evs.filter((e) => e.status === 'running');
@@ -456,8 +489,10 @@ function autoTarget(evs, settings) {
   if (sel === 'off') return { ev: null, why: 'terima-otomatis dimatikan admin' };
   if (sel) { const e = running.find((x) => x.id === sel); if (e) return { ev: e }; }
   if (!running.length) return { ev: null, why: 'tidak ada event berjalan' };
-  running.sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
-  return { ev: running[0] };
+  const plain = running.filter((e) => !e.grp); // event berkategori dipilah oleh classifyPending, bukan dijadikan tujuan umum
+  if (!plain.length) return { ev: null, why: 'tidak ada event berjalan' };
+  plain.sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
+  return { ev: plain[0] };
 }
 // Terima-otomatis butuh rute GPX? false (default): event berjalan SELALU menerima otomatis; bila event punya rute GPX, lokasi pelari baru
 // tetap dicek (verifyNew). true: tanpa rute GPX antrean menunggu admin (perilaku commit 0ea55b2, penyebab "tidak mau terima otomatis").
@@ -477,6 +512,19 @@ async function pool(tasks, n) {
   }));
 }
 const newRs = () => ({ status: 'waiting', message: '', tail: [], cum: 0, count: 0, begin: '', noBegin: false, zero: 0, nextAt: 0, fetchedAt: 0, lastT: 0, last: null, cn: 0, cl: 0 });
+// Pelari berhenti lalu memulai sesi baru (link baru): lanjutkan statistik sesi lama. Jejak lama tetap tersimpan (chunk berikutnya);
+// jarak perangkat sesi baru dimulai dari 0 lagi, jadi ditambah doff = jarak total sebelumnya (bukan x.off: itu penanda keluar jalur); km/lap/pace/waktu bergerak berlanjut.
+function carryRs(old) {
+  const nx = newRs();
+  nx.cn = (old.cn || 0) + 1;
+  if (old.t0 !== undefined && old.last) {
+    nx.cum = old.cum || 0; nx.last = old.last; nx.lastT = old.lastT; nx.t0 = old.t0; nx.pd = old.pd || 0; nx.mov = old.mov || 0;
+    nx.laps = old.laps || []; nx.lapT = old.lapT; nx.lapN = old.lapN || 0; nx.win = []; nx.doff = old.pd || 0; nx.resume = true;
+    if (old.cp) nx.cp = old.cp; // waktu lewat checkpoint & penanda cutoff tidak hilang saat pelari memulai ulang
+    if (old.cut) nx.cut = old.cut;
+  }
+  return nx;
+}
 // Tanda tangan isi baris 'live' tanpa bagian yang berubah tiap putaran (fetchedAt, cQAt, updatedAt, savedAt).
 const liveSig = (live) => JSON.stringify(live.runners, (k, v) => (k === 'fetchedAt' || k === 'cQAt') ? undefined : v);
 const kmOf = (x) => ((x.last && x.last[6] > 0 ? x.last[6] : x.cum) / 1000);
@@ -489,7 +537,7 @@ const emailOn = (settings, list) => {
   const auto = emailAuto(list), o = settings && settings.emailOverride;
   return o && o.base === auto ? !!o.val : auto;
 };
-const pubEvent = (ev) => ev ? { id: ev.id, name: ev.name, status: ev.status, startedAt: ev.startedAt || null, startAt: ev.startAt || null, endAt: ev.endAt || null, endedAt: ev.endedAt || null } : null;
+const pubEvent = (ev) => ev ? { id: ev.id, name: ev.name, status: ev.status, startedAt: ev.startedAt || null, startAt: ev.startAt || null, endAt: ev.endAt || null, endedAt: ev.endedAt || null, grp: ev.grp ? { id: ev.grp.id, name: ev.grp.name } : null, cat: ev.cat || null, cot: ev.cot || null } : null;
 function lastObj(a) { return a ? { t: a[0], lat: a[1], lon: a[2], alt: a[3], hr: a[4], speed: a[5], dist: a[6] } : null; }
 function thin(arr, max) {
   if (arr.length <= max) return arr;
@@ -499,11 +547,49 @@ function thin(arr, max) {
   return out;
 }
 
+// Perkiraan elev gain dari peta: bila jam tidak mengirim ketinggian, ketinggian tiap titik jalur diambil dari model elevasi dunia
+// (Open-Meteo, DEM 90 m, gratis tanpa kunci). Jalur disampel tiap >= 100 m (maks 200 titik = 2 permintaan). Gagal/tidak terjangkau -> null.
+function gainOf(alts) {
+  let gain = 0, ref = null;
+  for (const v of alts) {
+    if (typeof v !== 'number' || !isFinite(v)) continue;
+    if (ref === null) ref = v; else if (v - ref >= 3) { gain += v - ref; ref = v; } else if (ref - v >= 3) ref = v;
+  }
+  return ref === null ? null : Math.round(gain);
+}
+async function estimateGain(arr) {
+  try {
+    const pts = []; let cum = 0, last = null, lastTake = 0;
+    for (const a of arr) {
+      if (last) cum += hav(last[1], last[2], a[1], a[2]);
+      last = a;
+      if (!pts.length || cum - lastTake >= 100) { pts.push([a[1], a[2]]); lastTake = cum; }
+    }
+    if (pts.length < 2) return null;
+    const step = Math.ceil(pts.length / 200), use = pts.filter((_, i) => i % step === 0);
+    const alts = [];
+    for (let i = 0; i < use.length; i += 100) {
+      const ch = use.slice(i, i + 100);
+      const u = 'https://api.open-meteo.com/v1/elevation?latitude=' + ch.map((q) => q[0].toFixed(5)).join(',') + '&longitude=' + ch.map((q) => q[1].toFixed(5)).join(',');
+      const res = await fetch(u, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) return null;
+      const j = await res.json();
+      if (!j || !Array.isArray(j.elevation) || j.elevation.length !== ch.length) return null;
+      alts.push(...j.elevation);
+    }
+    return gainOf(alts);
+  } catch (e) { return null; }
+}
+
 // Pace per km (detik) dari seluruh titik tersimpan [t_ms, lat, lon, alt, hr, speed, dist]: jarak = jarak perangkat bila ada, kalau tidak haversine
 // (monoton, sama seperti addPoint); waktu lewat tiap km diinterpolasi. Hanya km penuh; maks 400 km terakhir.
 function splitsOf(arr) {
-  const out = []; let cum = 0, pd = 0, pT = 0, lapT = 0, lapN = 0, prev = null;
+  const out = []; let cum = 0, pd = 0, pT = 0, lapT = 0, lapN = 0, prev = null, gain = 0, ref = null;
   for (const a of arr) {
+    if (typeof a[3] === 'number' && isFinite(a[3])) { // elev gain: hanya naik >= 3 m dari titik acuan (abaikan derau GPS)
+      if (ref === null) ref = a[3];
+      else if (a[3] - ref >= 3) { gain += a[3] - ref; ref = a[3]; } else if (ref - a[3] >= 3) ref = a[3];
+    }
     if (prev) cum += hav(prev[1], prev[2], a[1], a[2]);
     const d = Math.max(pd, a[6] > 0 ? a[6] : cum);
     if (!prev) { lapT = a[0]; lapN = Math.floor(d / 1000); }
@@ -516,7 +602,7 @@ function splitsOf(arr) {
     }
     pd = d; pT = a[0]; prev = a;
   }
-  return { l: out.slice(-400), e: lapN }; // l = detik per km penuh, e = nomor km terakhir yang selesai (untuk menyambung dengan pace.laps dari /api/live)
+  return { l: out.slice(-400), e: lapN, g: ref === null ? null : Math.round(gain) }; // l = detik per km penuh, e = nomor km terakhir yang selesai (untuk menyambung dengan pace.laps dari /api/live)
 }
 
 // Tambah satu titik baru ke status pelari + hitung statistik pace SENDIRI dari waktu & jarak titik (COROS tidak mengirim kecepatan,
@@ -531,7 +617,8 @@ function markCp(x, cps, t, lat, lon) {
   }
 }
 function addPoint(x, p) {
-  const prev = x.last, pT = x.lastT;
+  const prev = x.last; let pT = x.lastT;
+  if (x.doff && p.dist > 0) p = Object.assign({}, p, { dist: p.dist + x.doff }); // sesi lanjutan: jarak perangkat dimulai dari 0 lagi
   if (prev) x.cum += hav(prev[1], prev[2], p.lat, p.lon);
   x.last = [p.t, +p.lat.toFixed(6), +p.lon.toFixed(6), p.alt, p.hr, p.speed, p.dist];
   x.tail.push(x.last);
@@ -541,6 +628,7 @@ function addPoint(x, p) {
     x.t0 = p.t; x.pd = d; x.mov = 0; x.laps = []; x.lapT = p.t; x.lapN = Math.floor(d / 1000); x.win = [[p.t, d]];
     return;
   }
+  if (x.resume) { x.resume = false; x.lapT += Math.max(0, p.t - pT); pT = p.t; x.win = []; } // lama berhenti tidak dihitung ke lap
   const dt = (p.t - pT) / 1000, ds = d - x.pd;
   if (dt > 0 && dt <= 120 && ds / dt >= 0.5) x.mov += dt;
   while (d >= (x.lapN + 1) * 1000 && ds > 0) {
@@ -716,13 +804,13 @@ export class Store {
   }
 
   // Link pelari diganti: simpan jejak lama, mulai pembacaan baru untuk link baru.
-  async resetLive(rid, eid) {
+  async resetLive(rid, eid, carry) { // carry = lanjutkan jarak/pace/lap dari sesi sebelumnya (pelari yang sama memulai ulang)
     const s = this.s;
     if (!eid) return;
     const live = await this.getLive(eid);
     if (live && live.runners[rid]) {
       await this.flush(eid, rid, live.runners[rid]);
-      const nx = newRs(); nx.cn = (live.runners[rid].cn || 0) + 1;
+      const nx = carry ? carryRs(live.runners[rid]) : Object.assign(newRs(), { cn: (live.runners[rid].cn || 0) + 1 });
       live.runners[rid] = nx;
       await this.putLive(eid, live);
     }
@@ -793,31 +881,50 @@ export class Store {
     const handled = (await s.get('handled')) || [];
     let hasRoute = false;
     if (target) hasRoute = settings.useGpx !== false && (await eventRoutes(s, target)).routes.length > 0;
-    let blocked = noTarget || '';
-    if (target && AUTO_NEEDS_GPX && !hasRoute) blocked = 'event tujuan tidak punya rute GPX';
+    const hasGroups = !settings.autoEventId && evs.some(grpLive); // ada event berkategori: pemilahan per permintaan
+    let blocked = settings.autoEventId === 'off' ? (noTarget || 'terima-otomatis dimatikan admin') : (hasGroups ? '' : (noTarget || ''));
+    if (target && !hasGroups && AUTO_NEEDS_GPX && !hasRoute) blocked = 'event tujuan tidak punya rute GPX';
     const key = blocked ? 'x:' + blocked + ':' + pending.length : '';
     if (blocked && this._blockLog !== key) { this._blockLog = key; await this.qlog('tunda', pending.length + ' permintaan menunggu admin: ' + blocked); }
     let n = 0, changed = false;
     const kept = [];
     for (const p of [...pending].reverse()) { // dari yang terlama
+      // Pelari yang sama memulai ulang (nama persis sama + platform sama dengan pelari di event aktif): ganti link-nya dan LANJUTKAN
+      // rute/jarak/pace yang sudah ada, tanpa menunggu admin. Link LiveTrack berganti tiap sesi, jadi nama dari email jadi penanda.
+      const ex = p.named === false ? null : runners.find((r) => r.url !== p.url && normName(r.name) === normName(p.name) && detect(r.url) === p.platform && evs.some((e) => e.id === r.eventId));
+      if (ex) {
+        ex.url = p.url;
+        await this.resetLive(ex.id, ex.eventId, true);
+        if (p.messageId) handled.push(p.messageId);
+        n++; changed = true;
+        const xe = evs.find((e) => e.id === ex.eventId);
+        await this.notify('Pelari lanjut', ex.name + ' memulai ulang' + (xe ? ' di ' + xe.name : '') + ', rute dilanjutkan', 'rn-ok-' + ex.id + '-' + Date.now());
+        await this.qlog('auto', 'LANJUT otomatis: "' + ex.name + '" memulai sesi baru (' + (p.platform || '?') + '), rute & jarak sebelumnya dilanjutkan');
+        continue;
+      }
       const dups = {}; // nama mirip, per event aktif (dipakai UI saat memilih event tujuan)
       for (const e of evs) { const d = runners.find((r) => r.eventId === e.id && sameName(r.name, p.name)); if (d) dups[e.id] = { id: d.id, name: d.name }; }
       if (JSON.stringify(p.dups || {}) !== JSON.stringify(dups)) { p.dups = dups; changed = true; }
-      let why = blocked;
+      let why = blocked, tgt = target, hasRouteP = hasRoute, how = '';
+      if (!why && hasGroups) {
+        const cl = classifyPending(p, evs, Date.now());
+        if (cl.ev) { tgt = cl.ev; how = cl.how; hasRouteP = settings.useGpx !== false && (await eventRoutes(s, tgt)).routes.length > 0; }
+        else { tgt = null; why = cl.why; if (JSON.stringify(p.cand || []) !== JSON.stringify(cl.cand)) { p.cand = cl.cand; changed = true; } }
+      }
       if (!why) {
         if (p.named === false) why = 'nama tidak dikenali dari email';
-        else if (dups[target.id]) why = 'nama mirip pelari "' + dups[target.id].name + '" di event "' + target.name + '"';
-        else if (runners.filter((r) => r.eventId === target.id).length >= 100) why = 'event "' + target.name + '" sudah 100 pelari';
+        else if (dups[tgt.id]) why = 'nama mirip pelari "' + dups[tgt.id].name + '" di event "' + tgt.name + '"';
+        else if (runners.filter((r) => r.eventId === tgt.id).length >= 100) why = 'event "' + tgt.name + '" sudah 100 pelari';
         else if (runners.some((r) => r.url === p.url)) why = 'link sudah menjadi pelari';
       }
       if (!why) {
-        const nr = { id: crypto.randomUUID().slice(0, 8), name: p.name, url: p.url, color: autoColor(runners.length), eventId: target.id };
-        if (hasRoute) nr.chk = true; // lokasi dicek setelah titik pertama
+        const nr = { id: crypto.randomUUID().slice(0, 8), name: p.name, url: p.url, color: autoColor(runners.length), eventId: tgt.id };
+        if (hasRouteP) nr.chk = true; // lokasi dicek setelah titik pertama
         runners.push(nr);
         if (p.messageId) handled.push(p.messageId);
         n++; changed = true;
-        await this.notify('Pelari diterima', p.name + ' masuk ke ' + target.name + ' (otomatis)', 'rn-ok-' + nr.id);
-        await this.qlog('auto', 'DITERIMA otomatis ke event "' + target.name + '": "' + p.name + '" (' + (p.platform || '?') + (hasRoute ? ', lokasi akan dicek ke rute GPX' : ', tanpa cek GPX') + ')');
+        await this.notify('Pelari diterima', p.name + ' masuk ke ' + tgt.name + ' (otomatis)', 'rn-ok-' + nr.id);
+        await this.qlog('auto', 'DITERIMA otomatis ke event "' + tgt.name + '": "' + p.name + '" (' + (p.platform || '?') + (how ? ', dipilah lewat ' + how : '') + (hasRouteP ? ', lokasi akan dicek ke rute GPX' : ', tanpa cek GPX') + ')');
       } else {
         if (p.why !== why) { p.why = why; changed = true; if (!blocked) await this.qlog('tunda', 'MENUNGGU admin: "' + p.name + '" - ' + why); }
         kept.unshift(p);
@@ -940,6 +1047,7 @@ export class Store {
       await this.putLive(from.id, srcLive);
     }
     const fromName = from ? from.name : '-';
+    if (from) await s.delete('elv:' + from.id + ':' + r.id); // cache perkiraan elev gain milik event lama
     r.eventId = to.id; delete r.chk;
     r.moves = (r.moves || []).concat([{ t: Date.now(), from: fromName, to: to.name }]).slice(-10);
     await this.qlog('pindah', 'DIPINDAH: "' + r.name + '" dari "' + fromName + '" ke "' + to.name + '" (' + moved + ' titik lari sebelumnya ikut dipindah)');
@@ -1215,6 +1323,16 @@ export class Store {
         for (const [rid, arr] of Object.entries(by)) {
           tracks[rid] = thin(arr, MAX_SEND).map((a) => [Math.round(a[0] / 1000), a[1], a[2]]);
           splits[rid] = splitsOf(arr);
+          if (splits[rid].g === null && arr.length > 5) { // jam tanpa data ketinggian: perkirakan dari peta (cache; diperbarui paling cepat tiap 5 menit)
+            const ck2 = 'elv:' + eid + ':' + rid, c = await s.get(ck2), now = Date.now();
+            const fresh = c && (ev.endedAt ? c.n === arr.length : now - c.at < 300000);
+            if (fresh && c.g !== null) { splits[rid].g = c.g; splits[rid].ge = 1; }
+            else if (!fresh) {
+              const g2 = await estimateGain(arr);
+              await s.put(ck2, { n: arr.length, at: now, g: g2 });
+              if (g2 !== null) { splits[rid].g = g2; splits[rid].ge = 1; }
+            }
+          }
         }
         const rr = await eventRoutes(s, ev);
         return out({ event: Object.assign(pubEvent(ev), { runners: ev.runners || null }), tracks, splits, routes: rr.routes, primary: rr.primary, cps: ev.cps || (await s.get('cps:' + eid)) || [] });
@@ -1249,6 +1367,48 @@ export class Store {
         await this.autoApprove(); // event live: antrean yang menunggu langsung diproses
         await s.setAlarm(now + 500);
         return out({ ok: true, id });
+      }
+      case 'startGroup': { // event lanjutan: satu grup, beberapa kategori; tiap kategori = satu event (jam start, COT, rute sendiri)
+        const gname = cleanName(b.name, '');
+        if (!gname) return bad('Nama event wajib diisi');
+        const cats = (Array.isArray(b.cats) ? b.cats : []).slice(0, MAX_ACTIVE_EVENTS);
+        if (!cats.length) return bad('Isi minimal satu kategori');
+        if (evs.length + cats.length > MAX_ACTIVE_EVENTS) return bad('Maksimal ' + MAX_ACTIVE_EVENTS + ' event aktif bersamaan (sekarang ' + evs.length + ', akan ditambah ' + cats.length + ')');
+        const now = Date.now(), clamp = (v, d) => (Number.isFinite(+v) && +v >= 0 ? Math.min(180, Math.round(+v)) : d);
+        const wb = clamp(b.winBefore, 30), wa = clamp(b.winAfter, 30), gid = newId(), made = [], tags = new Set(), labels = new Set();
+        for (const c of cats) {
+          const cat = cleanName(c && c.cat, '').slice(0, 20);
+          if (!cat) return bad('Nama kategori wajib diisi');
+          if (labels.has(cat.toLowerCase())) return bad('Kategori "' + cat + '" ganda');
+          labels.add(cat.toLowerCase());
+          const startAt = +c.startAt;
+          if (!(startAt > 0)) return bad('Jam start kategori "' + cat + '" wajib diisi');
+          const cot = +c.cotH;
+          if (!(cot > 0) || cot > 168) return bad('COT kategori "' + cat + '" harus 1-168 jam');
+          const endAt = startAt + Math.round(cot * 3600000);
+          if (endAt <= now) return bad('Kategori "' + cat + '" sudah melewati COT');
+          if (endAt > now + 14 * 86400000) return bad('COT kategori "' + cat + '" melebihi 14 hari dari sekarang');
+          const tag = (String(c.tag || '').toLowerCase().replace(/[^a-z0-9_-]/g, '') || cat.toLowerCase().replace(/[^a-z0-9_-]/g, '')).slice(0, 20);
+          if (!tag) return bad('Tag email kategori "' + cat + '" tidak valid');
+          if (tags.has(tag)) return bad('Tag email "' + tag + '" ganda');
+          tags.add(tag);
+          const name = (gname + ' ' + cat).slice(0, 60);
+          if (evs.some((e) => e.name.toLowerCase() === name.toLowerCase())) return bad('Sudah ada event aktif bernama "' + name + '"');
+          const kw = (Array.isArray(c.kw) ? c.kw : String(c.kw || '').split(',')).map((x) => cleanName(x, '').toLowerCase()).filter(Boolean).slice(0, 5);
+          made.push({ id: newId(), name, cat, tag, kw, cot, startAt, endAt, grp: { id: gid, name: gname, wb, wa } });
+        }
+        for (const m of made) {
+          if (m.startAt > now + 5000) m.status = 'scheduled';
+          else { m.status = 'running'; m.startedAt = now; delete m.startAt; }
+          evs.push(m);
+        }
+        await s.put('evs', evs);
+        for (const m of made) if (m.status === 'running') await this.putLive(m.id, { runners: {} });
+        await this.qlog('event', 'Event lanjutan "' + gname + '" dibuat: ' + made.map((m) => m.cat + ' (' + (m.status === 'scheduled' ? 'start ' + new Date(m.startAt).toISOString() : 'berjalan') + ', COT ' + m.cot + ' jam)').join(', '));
+        await this.rearm();
+        await this.autoApprove();
+        await s.setAlarm(now + 500);
+        return out({ ok: true, group: gid, ids: made.map((m) => m.id), scheduled: made.filter((m) => m.status === 'scheduled').length });
       }
       case 'updateEvent': { // ubah event yang belum diarsipkan (terjadwal/berjalan): nama, waktu mulai (hanya terjadwal), waktu selesai
         const ev = evs.find((e) => e.id === String(b.id || ''));
@@ -1385,7 +1545,7 @@ export class Store {
         const entry = {
           id: newId(),
           name: who, named: who !== 'Pelari baru',
-          email, platform: detect(url), url, messageId: String(b.messageId || '').slice(0, 40) || undefined,
+          email, platform: detect(url), url, tags: plusTags(b.to), messageId: String(b.messageId || '').slice(0, 40) || undefined,
           subject: String(b.subject || '').slice(0, 150),
           receivedAt: Number.isFinite(Date.parse(b.receivedAt)) ? new Date(b.receivedAt).toISOString() : new Date().toISOString(),
         };
@@ -1419,7 +1579,7 @@ export class Store {
           pending.unshift({
             id: newId(), messageId: mid,
             name: guessed || 'Pelari baru', named: !!guessed,
-            email, platform: detect(url), url,
+            email, platform: detect(url), url, tags: plusTags(it.to),
             subject: String(it.subject || '').slice(0, 150),
             receivedAt: Number.isFinite(Date.parse(it.receivedAt)) ? new Date(it.receivedAt).toISOString() : new Date().toISOString(),
           });
@@ -1449,7 +1609,7 @@ export class Store {
           t.url = p.url;
           pending.splice(i, 1);
           await this.markHandled(p);
-          await this.resetLive(t.id, t.eventId);
+          await this.resetLive(t.id, t.eventId, true);
           await s.put('runners', runners);
           await s.put('pending', pending);
           const te = evs.find((e) => e.id === t.eventId);
@@ -1536,7 +1696,7 @@ export class Store {
           if (!url) return bad('Link tidak valid');
           if (r.url !== url) {
             r.url = url;
-            await this.resetLive(r.id, r.eventId);
+            await this.resetLive(r.id, r.eventId, true);
           }
         }
         await s.put('runners', runners);
@@ -1630,8 +1790,9 @@ export class Store {
   }
 }
 
-const ADMIN_OPS = ['addRunner', 'importRunners', 'updateRunner', 'moveRunner', 'setCheckpoints', 'removeRunner', 'addRoute', 'removeRoute', 'setPrimary', 'approvePending', 'rejectPending', 'setSettings', 'startEvent', 'updateEvent', 'endEvent', 'deleteEvent'];
+const ADMIN_OPS = ['addRunner', 'importRunners', 'updateRunner', 'moveRunner', 'setCheckpoints', 'removeRunner', 'addRoute', 'removeRoute', 'setPrimary', 'approvePending', 'rejectPending', 'setSettings', 'startEvent', 'startGroup', 'updateEvent', 'endEvent', 'deleteEvent'];
 
+Store.__test = { addPoint, carryRs, kmOf, classifyPending, plusTags, kwHit }; // hanya untuk tes (tests/restart.test.mjs)
 export default {
   async fetch(request, env) {
     const u = new URL(request.url);
@@ -1664,7 +1825,7 @@ export default {
         const b = await request.json().catch(() => null);
         if (!b || typeof b !== 'object') return fail('Body harus JSON');
         if (!validRunnerUrl(b.liveTrackUrl)) return fail('liveTrackUrl tidak valid (butuh livetrack.garmin.com/session/…/token/… atau s.coros.com)');
-        const r = await storeCall(env, { op: 'ingest', url: b.liveTrackUrl, runnerName: b.runnerName, fromName: b.fromName, senderEmail: b.senderEmail, subject: b.subject, receivedAt: b.receivedAt, messageId: b.messageId });
+        const r = await storeCall(env, { op: 'ingest', url: b.liveTrackUrl, runnerName: b.runnerName, fromName: b.fromName, senderEmail: b.senderEmail, to: b.to, subject: b.subject, receivedAt: b.receivedAt, messageId: b.messageId });
         STATE = null;
         return jsonRes(r, r.status === 'queued' || r.status === 'accepted' ? 201 : 200);
       }

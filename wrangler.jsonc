@@ -6,8 +6,5 @@
     "bindings": [{ "name": "STORE", "class_name": "Store" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }],
-  "observability": { "enabled": true },
-  "vars": {
-    "INGEST_SECRET": "2bcfacb96c62b54a2aad297477dd8597"
-  },
+  "observability": { "enabled": true }
 }
