@@ -388,6 +388,44 @@
   ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fg) 30%, transparent); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
   ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fg) 50%, transparent); background-clip: content-box; }
   ::-webkit-scrollbar-button, ::-webkit-scrollbar-corner { display: none; }
+
+  /* ---- Popup pelari + lembar Detail/Splits ---- */
+  .rpop .leaflet-popup-content-wrapper { border-radius: 16px; box-shadow: 0 8px 28px rgba(0,0,0,.28); }
+  .rpop .leaflet-popup-content { margin: 14px 16px; width: auto !important; }
+  .rp-name { font: 600 19px/1.15 var(--f-num); margin-right: 18px; }
+  .rp-st { font-size: 13px; margin: 4px 0 8px; } .rp-st.bad, .rp-foot.bad { color: var(--bad); } .rp-st.ok { color: var(--live); font-weight: 600; }
+  .rp-row { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 13.5px; }
+  .rp-k { color: var(--muted); } .rp-v { font-family: var(--f-num); font-size: 15px; font-variant-numeric: tabular-nums; } .rp-v.dim { color: var(--muted); }
+  .rp-hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+  .rp-foot { text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .rp-btns { display: flex; gap: 8px; margin-top: 10px; }
+  .rp-btn { flex: 1; min-height: 38px; border: 0; border-radius: 8px; background: var(--accent-soft); color: var(--accent-text); font: 600 14px var(--f-body); cursor: pointer; }
+  .rsheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1250; display: flex; flex-direction: column; max-height: 78vh; background: var(--surface); color: var(--fg);
+    border-radius: 16px 16px 0 0; box-shadow: 0 -6px 30px rgba(0,0,0,.35); padding-bottom: env(safe-area-inset-bottom); }
+  .rsheet[hidden] { display: none; }
+  @media (min-width: 820px) { .rsheet { left: auto; right: 16px; bottom: 16px; width: 440px; border-radius: 16px; max-height: 80vh; } }
+  .rs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 14px 16px 6px; }
+  .rs-name { font: 700 22px/1.1 var(--f-num); } .rs-sub { color: var(--muted); font-size: 13px; }
+  .rs-x { width: 40px; height: 40px; border: 0; border-radius: 10px; background: var(--bg); color: var(--fg); font-size: 16px; cursor: pointer; }
+  .rs-tabs { display: flex; gap: 6px; padding: 4px 16px 8px; border-bottom: 1px solid var(--line); }
+  .rs-tab { flex: 1; min-height: 40px; border: 0; border-radius: 8px; background: var(--bg); color: var(--muted); font: 600 14px var(--f-body); cursor: pointer; }
+  .rs-tab.on { background: var(--accent-soft); color: var(--accent-text); }
+  .rs-body { overflow: auto; padding: 8px 16px 18px; -webkit-overflow-scrolling: touch; }
+  .rs-note { color: var(--muted); font-size: 13px; padding: 12px 0; }
+  .rs-prof { width: 100%; height: auto; display: block; margin: 4px 0 8px; background: var(--bg); border: 1px solid var(--line-soft); border-radius: 8px; }
+  .rs-prof .gl { stroke: var(--line); stroke-width: .6; } .rs-prof .ax { fill: var(--muted); font-size: 9px; }
+  .rs-prof .area { fill: color-mix(in srgb, var(--accent-text) 18%, transparent); } .rs-prof .ln { fill: none; stroke: var(--accent-text); stroke-width: 1.6; stroke-linejoin: round; }
+  .rs-prof .cpl { stroke: var(--muted); stroke-width: .8; stroke-dasharray: 3 3; } .rs-prof .cpp { fill: var(--muted); stroke: var(--surface); stroke-width: 1.5; }
+  .rs-prof .me { fill: var(--accent-text); } .rs-prof .met { fill: #fff; font-size: 10px; font-weight: 600; } .rs-prof .dot { fill: var(--accent-text); stroke: #fff; stroke-width: 2; }
+  .rs-big { padding: 8px 0 4px; } .rs-biglbl { color: var(--muted); font-size: 13px; } .rs-bigv { font: 700 32px/1.1 var(--f-num); }
+  .rs-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 8px; padding: 10px 0 2px; }
+  .rs-ck { color: var(--muted); font-size: 12px; } .rs-cv { font: 600 18px/1.2 var(--f-num); font-variant-numeric: tabular-nums; }
+  .sp-row { display: grid; grid-template-columns: minmax(0,1.5fr) .9fr 1fr .9fr; gap: 6px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--line-soft); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  .sp-head { color: var(--muted); font-size: 12px; position: sticky; top: -8px; background: var(--surface); }
+  .sp-n b, .sp-s b { display: block; font-weight: 600; } .sp-n small, .sp-s small { display: block; color: var(--muted); font-size: 11.5px; }
+  .sp-row.nr { color: var(--muted); } .sp-nr { grid-column: 2 / 5; text-align: right; }
+  .sp-row.cur { background: color-mix(in srgb, var(--accent-text) 10%, transparent); border-radius: 8px; }
+  .sp-r { text-align: right; font-weight: 600; } .sp-p { color: var(--fg); }
 </style>
 </head>
 <body>
@@ -850,6 +888,7 @@
     if (r.marker) return;
     r.marker = L.marker([last.lat, last.lon], { icon: makeIcon(r), zIndexOffset: 500 }).addTo(map);
     r.marker.bindTooltip(r.name || 'Pelari', { permanent: true, direction: 'top', offset: [0, -14], className: 'rlabel' });
+    r.marker.bindPopup(function () { return popupNode(r); }, { className: 'rpop', minWidth: 250, maxWidth: 300, autoPanPadding: [16, 16], closeButton: true });
   }
   function setTrailVisible(r) {
     var l = r.line;
@@ -940,6 +979,7 @@
     }
     dimMarker(r);
     setTrailVisible(r);
+    refreshPopup(r);
   }
   function eraseRunner(r) {
     [r.line, r.marker].forEach(function (l) { if (l && map.hasLayer(l)) map.removeLayer(l); });
@@ -1099,6 +1139,210 @@
     return d;
   }
   function mapsUrl(p) { return 'https://www.google.com/maps/search/?api=1&query=' + p.lat + ',' + p.lon; }
+
+  // ---- Popup pelari di peta + lembar Detail / Splits (gaya timing: jarak, sisa, depan/belakang, profil elevasi, tabel checkpoint) ----
+  function evStartOf(r) {
+    var id = r.eventId || (eventInfo && eventInfo.id) || '';
+    var e = (activeList || []).concat(eventList || []).filter(function (q) { return q.id === id; })[0] || eventInfo;
+    var t = e ? (e.startedAt || e.startAt || 0) : 0;
+    return t || (r.points && r.points[0] ? r.points[0].t : 0);
+  }
+  function fmtHM(ms) { // 2j 38m
+    var m = Math.max(0, Math.round(ms / 60000)), h = Math.floor(m / 60);
+    return h ? h + 'j ' + z2(m % 60) + 'm' : m + 'm';
+  }
+  function fmtSplit(ms) { return ms >= 3600000 ? fmtHM(ms) : Math.floor(ms / 60000) + 'm ' + z2(Math.round((ms % 60000) / 1000)) + 's'; }
+  function ordID(n) { return 'ke-' + n; }
+  function sameEventRunners(r) { return runners.filter(function (q) { return (q.eventId || null) === (r.eventId || null); }); }
+  function neighbours(r) {
+    var arr = sameEventRunners(r).filter(function (q) { return q === r || (q.km || 0) > 0; }).sort(function (a, b) { return ((b.km || 0) - (a.km || 0)) || (a.order - b.order); });
+    var i = arr.indexOf(r);
+    return { rank: i + 1, n: arr.length, ahead: i > 0 ? arr[i - 1] : null, behind: i >= 0 && i < arr.length - 1 ? arr[i + 1] : null };
+  }
+  function cpKm(c) { // jarak checkpoint di sepanjang rute acuan (m); null bila tidak ada rute
+    var rt = primaryRoute();
+    if (!rt) return null;
+    var key = rt.id + ':' + c.lat + ',' + c.lon;
+    if (c._kmKey !== key) { c._kmKey = key; var pr = progressOn(rt, c.lat, c.lon); c._km = pr.off <= ROUTE_OFF ? pr.along : null; }
+    return c._km;
+  }
+  function cpStations() { // checkpoint berurutan menurut jarak rute (tanpa rute: urutan daftar)
+    var list = cpList.map(function (c, i) { return { c: c, km: cpKm(c), i: i }; });
+    if (list.some(function (x) { return x.km !== null; })) list.sort(function (a, b) { return ((a.km === null ? 1e12 : a.km) - (b.km === null ? 1e12 : b.km)) || (a.i - b.i); });
+    return list;
+  }
+  function rpRow(k, v, dim) { var d = el('div', 'rp-row'); d.appendChild(el('span', 'rp-k', k)); d.appendChild(el('span', 'rp-v' + (dim ? ' dim' : ''), v)); return d; }
+  function popupNode(r) {
+    var last = lastOf(r) || {}, stale = isStale(r) || r.status !== 'live';
+    var d = el('div', 'rp');
+    d.appendChild(el('div', 'rp-name', r.name || 'Pelari'));
+    d.appendChild(el('div', 'rp-st' + (stale ? ' bad' : ' ok'), stale ? 'Lokasi terakhir diketahui' : '● Live'));
+    var rem = r.prog && r.prog.off <= ROUTE_OFF ? Math.max(0, (r.prog.total - r.prog.along) / 1000) : null;
+    var sp = last.speed !== undefined && last.speed !== null ? last.speed * 3.6 : null;
+    d.appendChild(rpRow('Jarak tempuh', (r.km || 0).toFixed(2) + ' km'));
+    d.appendChild(rpRow('Sisa jarak', rem === null ? '-' : rem.toFixed(2) + ' km'));
+    d.appendChild(rpRow('Ketinggian', last.alt === null || last.alt === undefined ? '-' : Math.round(last.alt) + ' m'));
+    d.appendChild(rpRow('Kecepatan', sp === null ? '-' : sp.toFixed(1) + ' km/jam', stale));
+    var nb = neighbours(r);
+    if (nb.ahead || nb.behind) {
+      d.appendChild(el('hr', 'rp-hr'));
+      if (nb.ahead) d.appendChild(rpRow('▲ ' + nb.ahead.name, '+' + Math.max(0, (nb.ahead.km || 0) - (r.km || 0)).toFixed(2) + ' km'));
+      if (nb.behind) d.appendChild(rpRow('▼ ' + nb.behind.name, '-' + Math.max(0, (r.km || 0) - (nb.behind.km || 0)).toFixed(2) + ' km'));
+    }
+    d.appendChild(el('hr', 'rp-hr'));
+    var f1 = el('div', 'rp-foot'); f1.textContent = 'Kontak terakhir: ' + (r.fetchedAt ? fmtClock(r.fetchedAt, true) : '-'); d.appendChild(f1);
+    var f2 = el('div', 'rp-foot' + (stale ? ' bad' : '')); f2.textContent = 'Waktu GPS: ' + (last.t ? fmtTime(last.t) : '-'); d.appendChild(f2);
+    var bt = el('div', 'rp-btns');
+    ['Detail', 'Splits'].forEach(function (nm) {
+      var b = el('button', 'rp-btn', nm); b.type = 'button';
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); openSheet(r, nm === 'Detail' ? 'detail' : 'splits'); });
+      bt.appendChild(b);
+    });
+    d.appendChild(bt);
+    return d;
+  }
+  function refreshPopup(r) {
+    if (r.marker && r.marker.isPopupOpen && r.marker.isPopupOpen()) r.marker.getPopup().setContent(popupNode(r));
+    if (sheet.r === r) renderSheet();
+  }
+
+  // Lembar bawah: tab Detail (profil elevasi + statistik) dan Splits (tabel checkpoint)
+  var sheet = { r: null, tab: 'detail', root: null, body: null, title: null, sub: null, tabs: {} };
+  function ensureSheet() {
+    if (sheet.root) return;
+    var root = el('div', 'rsheet'); root.hidden = true;
+    var head = el('div', 'rs-head');
+    var tt = el('div', 'rs-tt'); sheet.title = el('div', 'rs-name'); sheet.sub = el('div', 'rs-sub'); tt.appendChild(sheet.title); tt.appendChild(sheet.sub);
+    var x = el('button', 'rs-x', '✕'); x.type = 'button'; x.title = 'Tutup'; x.addEventListener('click', closeSheet);
+    head.appendChild(tt); head.appendChild(x);
+    var tabs = el('div', 'rs-tabs');
+    [['detail', 'Detail'], ['splits', 'Splits']].forEach(function (t) {
+      var b = el('button', 'rs-tab', t[1]); b.type = 'button';
+      b.addEventListener('click', function () { sheet.tab = t[0]; renderSheet(); });
+      sheet.tabs[t[0]] = b; tabs.appendChild(b);
+    });
+    sheet.body = el('div', 'rs-body');
+    root.appendChild(head); root.appendChild(tabs); root.appendChild(sheet.body);
+    document.body.appendChild(root); sheet.root = root;
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !root.hidden) closeSheet(); });
+  }
+  function openSheet(r, tab) {
+    ensureSheet(); sheet.r = r; sheet.tab = tab || 'detail'; sheet.root.hidden = false;
+    if (r.marker && r.marker.closePopup) r.marker.closePopup();
+    sheet.body.scrollTop = 0; renderSheet();
+  }
+  function closeSheet() { if (sheet.root) sheet.root.hidden = true; sheet.r = null; }
+  function renderSheet() {
+    var r = sheet.r; if (!r || !sheet.root) return;
+    var top = sheet.body.scrollTop;
+    sheet.title.textContent = r.name || 'Pelari';
+    var ev = (activeList || []).concat(eventList || []).filter(function (q) { return q.id === (r.eventId || (eventInfo && eventInfo.id)); })[0] || eventInfo;
+    sheet.sub.textContent = ev ? (ev.cat || ev.name || '') : '';
+    Object.keys(sheet.tabs).forEach(function (k) { sheet.tabs[k].classList.toggle('on', k === sheet.tab); });
+    sheet.body.textContent = '';
+    sheet.body.appendChild(sheet.tab === 'splits' ? splitsView(r) : detailView(r));
+    sheet.body.scrollTop = top;
+  }
+  function svg(tag, attrs, text) {
+    var e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function niceStep(span, n) { var raw = span / n, mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), f = raw / mag; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * mag; }
+  function elevProfile(r) {
+    var rt = primaryRoute();
+    if (!rt) return el('div', 'rs-note', 'Belum ada rute GPX pada event ini, jadi profil elevasi tidak bisa digambar.');
+    var f = routeIndex(rt), scale = rt.km > 0 && f.total > 0 ? (rt.km * 1000) / f.total : 1, totalKm = (f.total * scale) / 1000;
+    var pts = [];
+    for (var i = 0; i < f.pts.length; i++) if (typeof f.pts[i][2] === 'number') pts.push([(f.cum[i] * scale) / 1000, f.pts[i][2]]);
+    if (pts.length < 2) return el('div', 'rs-note', 'Rute ini belum membawa data elevasi. Unggah ulang GPX yang berisi <ele> (Edit event → GPX) agar profil tampil.');
+    var step = Math.max(1, Math.ceil(pts.length / 400)); pts = pts.filter(function (_, k) { return k % step === 0 || k === pts.length - 1; });
+    var W = 340, H = 168, L = 38, R = 8, T = 30, B = 22, pw = W - L - R, ph = H - T - B;
+    var lo = Infinity, hi = -Infinity; pts.forEach(function (q) { if (q[1] < lo) lo = q[1]; if (q[1] > hi) hi = q[1]; });
+    var ys = niceStep(Math.max(hi - lo, 50), 3); lo = Math.floor(lo / ys) * ys; hi = Math.ceil(hi / ys) * ys; if (hi === lo) hi = lo + ys;
+    function X(km) { return L + (km / totalKm) * pw; }
+    function Y(m) { return T + (1 - (m - lo) / (hi - lo)) * ph; }
+    var s = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, 'class': 'rs-prof', role: 'img', 'aria-label': 'Profil elevasi rute' });
+    for (var g = lo; g <= hi + 0.1; g += ys) { s.appendChild(svg('line', { x1: L, x2: W - R, y1: Y(g), y2: Y(g), 'class': 'gl' })); s.appendChild(svg('text', { x: L - 4, y: Y(g) + 3, 'class': 'ax', 'text-anchor': 'end' }, String(Math.round(g)))); }
+    var xs = niceStep(totalKm, 7);
+    for (var xk = 0; xk <= totalKm + 0.01; xk += xs) s.appendChild(svg('text', { x: X(xk), y: H - 6, 'class': 'ax', 'text-anchor': 'middle' }, String(Math.round(xk))));
+    var d = 'M' + X(pts[0][0]).toFixed(1) + ',' + Y(pts[0][1]).toFixed(1);
+    pts.forEach(function (q) { d += 'L' + X(q[0]).toFixed(1) + ',' + Y(q[1]).toFixed(1); });
+    s.appendChild(svg('path', { d: d + 'L' + X(pts[pts.length - 1][0]).toFixed(1) + ',' + (T + ph) + 'L' + X(pts[0][0]).toFixed(1) + ',' + (T + ph) + 'Z', 'class': 'area' }));
+    s.appendChild(svg('path', { d: d, 'class': 'ln' }));
+    function elevAt(km) { for (var j = 1; j < pts.length; j++) if (pts[j][0] >= km) { var a = pts[j - 1], b = pts[j], t = b[0] > a[0] ? (km - a[0]) / (b[0] - a[0]) : 0; return a[1] + t * (b[1] - a[1]); } return pts[pts.length - 1][1]; }
+    cpStations().forEach(function (st) {
+      if (st.km === null) return;
+      var x = X(st.km / 1000);
+      s.appendChild(svg('line', { x1: x, x2: x, y1: T - 6, y2: T + ph, 'class': 'cpl' }));
+      var pin = svg('circle', { cx: x, cy: T - 12, r: 6, 'class': 'cpp' }); var tl = svg('title', {}, st.c.name); pin.appendChild(tl); s.appendChild(pin);
+    });
+    if (r.prog && r.prog.off <= ROUTE_OFF) {
+      var km = r.prog.along / 1000, rx = X(Math.min(km, totalKm)), ry = Y(elevAt(km));
+      var nm = (r.name || '').split(' ')[0].slice(0, 12), bw = Math.max(34, nm.length * 6.4 + 12), bx = Math.min(Math.max(rx - bw / 2, L), W - R - bw);
+      s.appendChild(svg('rect', { x: bx, y: ry - 30, width: bw, height: 18, rx: 4, 'class': 'me' }));
+      s.appendChild(svg('text', { x: bx + bw / 2, y: ry - 17, 'text-anchor': 'middle', 'class': 'met' }, nm));
+      s.appendChild(svg('circle', { cx: rx, cy: ry, r: 5, 'class': 'dot' }));
+    }
+    return s;
+  }
+  function raceTimeAt(r, t) { var s0 = evStartOf(r); return s0 && t > s0 ? t - s0 : 0; }
+  function detailView(r) {
+    var w = el('div', 'rs-sec'), last = lastOf(r) || {}, nb = neighbours(r), st = cpStations();
+    w.appendChild(elevProfile(r));
+    var reached = st.filter(function (x) { return r.cp && r.cp[x.c.id]; });
+    var lastCp = reached.length ? reached.reduce(function (a, b) { return r.cp[b.c.id] > r.cp[a.c.id] ? b : a; }) : null;
+    var big = el('div', 'rs-big');
+    var lbl = lastCp ? 'Waktu lomba di ' + lastCp.c.name : 'Waktu lomba';
+    var tms = lastCp ? raceTimeAt(r, r.cp[lastCp.c.id]) : (evStartOf(r) ? Math.max(0, (last.t || Date.now()) - evStartOf(r)) : 0);
+    big.appendChild(el('div', 'rs-biglbl', lbl)); big.appendChild(el('div', 'rs-bigv', tms ? fmtHM(tms) : '-'));
+    w.appendChild(big);
+    var avg = r.pace && r.pace.avg ? 3600 / r.pace.avg : null;
+    var grid = el('div', 'rs-grid');
+    function cell(k, v) { var c = el('div', 'rs-cell'); c.appendChild(el('div', 'rs-ck', k)); c.appendChild(el('div', 'rs-cv', v)); grid.appendChild(c); }
+    cell('Peringkat', nb.rank ? ordID(nb.rank) + ' dari ' + nb.n : '-');
+    cell('Jarak', (r.km || 0).toFixed(2) + ' km');
+    cell('Rata-rata', avg ? avg.toFixed(1) + ' km/jam' : '-');
+    cell('Total naik', typeof r.elev === 'number' ? (r.elevEst ? '~' : '') + Math.round(r.elev).toLocaleString('id-ID') + ' m' : '-');
+    cell('Ketinggian', last.alt === null || last.alt === undefined ? '-' : Math.round(last.alt).toLocaleString('id-ID') + ' m');
+    var rem = r.prog && r.prog.off <= ROUTE_OFF ? Math.max(0, (r.prog.total - r.prog.along) / 1000) : null;
+    cell('Sisa jarak', rem === null ? '-' : rem.toFixed(2) + ' km');
+    w.appendChild(grid);
+    return w;
+  }
+  function splitsView(r) {
+    var w = el('div', 'rs-sec'), st = cpStations(), start = evStartOf(r), rt = primaryRoute();
+    var rows = st.map(function (x) { return { name: x.c.name, km: x.km === null ? null : x.km / 1000, t: r.cp && r.cp[x.c.id] || 0, id: x.c.id }; });
+    if (rt && r.prog) { // baris FINISH: dianggap sampai bila posisi pelari di ujung rute
+      var tot = r.prog.total / 1000, at = r.prog.off <= ROUTE_OFF && r.prog.along >= r.prog.total - 150 && lastOf(r) ? lastOf(r).t : 0;
+      rows.push({ name: 'FINISH', km: tot, t: at, id: null });
+    }
+    if (!rows.length) { w.appendChild(el('div', 'rs-note', 'Belum ada checkpoint di event ini. Admin bisa menambahkannya di panel Checkpoint.')); return w; }
+    var head = el('div', 'sp-row sp-head'); ['Pos', 'Urutan', 'Split', 'Waktu lomba'].forEach(function (h) { head.appendChild(el('span', null, h)); }); w.appendChild(head);
+    var prevT = start, prevKm = 0, lastReached = -1;
+    rows.forEach(function (q, i) { if (q.t) lastReached = i; });
+    var peers = sameEventRunners(r);
+    rows.forEach(function (q, i) {
+      var row = el('div', 'sp-row' + (q.t ? '' : ' nr') + (i === lastReached ? ' cur' : ''));
+      var nm = el('span', 'sp-n'); nm.appendChild(el('b', null, q.name));
+      nm.appendChild(el('small', null, (q.km === null ? '' : q.km.toFixed(2) + ' km') + (q.t ? (q.km === null ? '' : ', ') + fmtClock(q.t, true) : '')));
+      row.appendChild(nm);
+      if (!q.t) { var nrx = el('span', 'sp-nr', 'Belum sampai'); row.appendChild(nrx); w.appendChild(row); return; }
+      var place = '-', cnt = 0, before = 0;
+      if (q.id) peers.forEach(function (p) { var t2 = p.cp && p.cp[q.id]; if (t2) { cnt++; if (t2 < q.t) before++; } });
+      if (q.id) place = ordID(before + 1) + ' dari ' + cnt;
+      var pl = el('span', 'sp-p', place); row.appendChild(pl);
+      var seg = prevT && q.t > prevT ? q.t - prevT : 0, dk = q.km !== null && prevKm !== null ? q.km - prevKm : null;
+      var sp = el('span', 'sp-s'); sp.appendChild(el('b', null, seg ? fmtSplit(seg) : '-'));
+      sp.appendChild(el('small', null, seg && dk > 0 ? (dk / (seg / 3600000)).toFixed(1) + ' km/jam' : ''));
+      row.appendChild(sp);
+      row.appendChild(el('span', 'sp-r', start && q.t > start ? fmtHM(q.t - start) : '-'));
+      prevT = q.t; prevKm = q.km !== null ? q.km : prevKm;
+      w.appendChild(row);
+    });
+    return w;
+  }
 
   function ico(text, title, fn, cls) {
     var b = el('button', 'ico' + (cls ? ' ' + cls : ''), text);
@@ -2636,7 +2880,10 @@
       var out = [], els = parent.getElementsByTagName(tag);
       for (var i = 0; i < els.length; i++) {
         var la = parseFloat(els[i].getAttribute('lat')), lo = parseFloat(els[i].getAttribute('lon'));
-        if (isFinite(la) && isFinite(lo)) out.push([la, lo]);
+        if (isFinite(la) && isFinite(lo)) {
+          var ee = els[i].getElementsByTagName('ele')[0], ev = ee ? parseFloat(ee.textContent) : NaN;
+          out.push(isFinite(ev) ? [la, lo, Math.round(ev)] : [la, lo]); // elevasi (m) ikut dibawa untuk profil elevasi
+        }
       }
       return out;
     }

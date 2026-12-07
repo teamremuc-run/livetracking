@@ -468,7 +468,12 @@ function kwHit(ev, text) { // kategori disebut di teks: "30K", "30 k", "30km", a
   return false;
 }
 const grpLive = (e) => e.grp && (e.status === 'running' || e.status === 'scheduled');
-function classifyPending(p, evs, now) { // -> { ev, how } bila pasti, atau { cand: [id...], why } bila ambigu
+const NEAR_MAX_MIN = 120;   // pemilahan "start terdekat": email boleh sampai sekian menit dari jam start kategori (di luar jendela wb/wa)
+const NEAR_GAP_MIN = 60;    // ...asal kategori terdekat lebih dekat dari kategori kedua minimal sekian menit DAN 2x lipat jaraknya
+function classifyPending(p, evs, nowMs) { // -> { ev, how } bila pasti, atau { cand: [id...], why } bila ambigu
+  // Waktu yang dipakai = saat email DITERIMA (bukan saat diproses): antrean yang tertahan (script mati, admin telat) tetap dipilah benar.
+  const rcv = Date.parse(p && p.receivedAt);
+  const now = Number.isFinite(rcv) && rcv <= nowMs + 60000 ? rcv : nowMs;
   const gev = evs.filter(grpLive);
   const t0 = (e) => e.startedAt || e.startAt || now;
   const label = (e) => e.cat || e.name;
@@ -480,6 +485,10 @@ function classifyPending(p, evs, now) { // -> { ev, how } bila pasti, atau { can
   const inWin = pool.filter((e) => now >= t0(e) - e.grp.wb * 60000 && now <= t0(e) + e.grp.wa * 60000);
   if (inWin.length === 1) return { ev: inWin[0], how: 'masuk dalam jendela start ' + label(inWin[0]) };
   const list = (inWin.length ? inWin : pool).slice().sort((a, b) => Math.abs(now - t0(a)) - Math.abs(now - t0(b)));
+  if (!inWin.length && list.length) { // di luar semua jendela (telat/kecepatan): ambil start TERDEKAT bila jelas lebih dekat dari yang lain
+    const d1 = Math.abs(now - t0(list[0])) / 60000, d2 = list[1] ? Math.abs(now - t0(list[1])) / 60000 : Infinity;
+    if (d1 <= NEAR_MAX_MIN && d2 - d1 >= Math.max(NEAR_GAP_MIN, 2 * d1)) return { ev: list[0], how: 'jam start terdekat ' + label(list[0]) + ' (' + Math.round(d1) + ' menit dari start)' };
+  }
   return { cand: list.map((e) => e.id).slice(0, 6), why: 'kategori belum pasti (kandidat: ' + list.slice(0, 6).map(label).join(', ') + ')' };
 }
 // Event tujuan terima-otomatis: SATU event saja. 'off' = dimatikan; pilihan admin bila event itu berjalan; selain itu event berjalan tertua.
@@ -528,9 +537,16 @@ function carryRs(old) {
 // Tanda tangan isi baris 'live' tanpa bagian yang berubah tiap putaran (fetchedAt, cQAt, updatedAt, savedAt).
 const liveSig = (live) => JSON.stringify(live.runners, (k, v) => (k === 'fetchedAt' || k === 'cQAt') ? undefined : v);
 const kmOf = (x) => ((x.last && x.last[6] > 0 ? x.last[6] : x.cum) / 1000);
-// Script Google email otomatis: menyala selama ada minimal satu event berstatus 'running' (jadwal mulai sudah lewat),
-// mati sendiri begitu semua event selesai/dibatalkan/belum mulai. Tidak ada saklar manual.
-const emailAuto = (list) => (list || []).some((e) => e && e.status === 'running');
+// Script Google email otomatis: menyala selama ada event 'running', ATAU ada event 'scheduled' yang start-nya sudah dekat
+// (EMAIL_LEAD_MIN menit sebelum start, atau jendela "sebelum start" kategori bila lebih lama). Pelari mengirim link LiveTrack
+// SEBELUM flag-off, saat kategori masih 'scheduled'; tanpa ini saklar mati dan email kategori yang belum mulai tidak pernah diterima.
+// Mati sendiri begitu semua event selesai atau start-nya masih jauh.
+const EMAIL_LEAD_MIN = 120;
+const emailAuto = (list, now) => {
+  const t = now || Date.now();
+  return (list || []).some((e) => e && (e.status === 'running' ||
+    (e.status === 'scheduled' && e.startAt && t >= e.startAt - Math.max(EMAIL_LEAD_MIN, (e.grp && e.grp.wb) || 0) * 60000)));
+};
 // Saklar manual (toggle) menimpa mode otomatis, tetapi hanya selama status otomatis belum berubah:
 // begitu event mulai/selesai (status otomatis berganti), penimpaan kedaluwarsa dan mode otomatis berlaku lagi.
 const emailOn = (settings, list) => {
@@ -1750,7 +1766,7 @@ export class Store {
           if (!Array.isArray(seg)) continue;
           const cs = [];
           for (const p of seg.slice(0, 5000)) {
-            if (Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]) && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180) cs.push([+(+p[0]).toFixed(5), +(+p[1]).toFixed(5)]);
+            if (Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]) && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180) cs.push(p[2] !== undefined && p[2] !== null && isFinite(p[2]) && Math.abs(p[2]) < 10000 ? [+(+p[0]).toFixed(5), +(+p[1]).toFixed(5), Math.round(+p[2])] : [+(+p[0]).toFixed(5), +(+p[1]).toFixed(5)]); // elemen ke-3 = elevasi (m) untuk profil elevasi
           }
           if (cs.length > 1) { segs.push(cs); n += cs.length; }
         }
@@ -1792,7 +1808,7 @@ export class Store {
 
 const ADMIN_OPS = ['addRunner', 'importRunners', 'updateRunner', 'moveRunner', 'setCheckpoints', 'removeRunner', 'addRoute', 'removeRoute', 'setPrimary', 'approvePending', 'rejectPending', 'setSettings', 'startEvent', 'startGroup', 'updateEvent', 'endEvent', 'deleteEvent'];
 
-Store.__test = { addPoint, carryRs, kmOf, classifyPending, plusTags, kwHit }; // hanya untuk tes (tests/restart.test.mjs)
+Store.__test = { addPoint, carryRs, kmOf, classifyPending, plusTags, kwHit, emailAuto }; // hanya untuk tes (tests/restart.test.mjs)
 export default {
   async fetch(request, env) {
     const u = new URL(request.url);
