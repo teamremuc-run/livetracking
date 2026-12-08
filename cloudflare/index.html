@@ -521,6 +521,13 @@
   body.dock:not(.tv) #side { top: auto; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-height: min(42vh, 440px); }
   @keyframes menudock { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
   body.menu-open.dock:not(.tv):not(.picking) #side { animation-name: menudock; }
+
+  /* Layar lebar: menu pop-up di TENGAH-KIRI (bukan tepat di tengah), peta di sisi kanannya tetap terlihat; kamera follow menyesuaikan ke tengah area peta yang terlihat */
+  @media (min-width: 820px) {
+    body:not(.tv) #side, body.dock:not(.tv) #side { left: 12px; right: auto; top: calc(50% - 26px); bottom: auto; transform: translateY(-50%); width: min(430px, 38vw); max-height: calc(100vh - 150px); }
+    @keyframes menuinL { from { opacity: 0; transform: translate(-14px, -50%); } to { opacity: 1; transform: translate(0, -50%); } }
+    body.menu-open:not(.tv):not(.picking) #side, body.menu-open.dock:not(.tv):not(.picking) #side { animation-name: menuinL; }
+  }
 </style>
 </head>
 <body>
@@ -1327,16 +1334,17 @@
   // Angka pelari saat ini: live = data terbaru dari server; putar ulang = dihitung dari jejak pada waktu putar (jarak, kecepatan, posisi di rute); arsip = akhir jejak.
   function statAt(r) {
     var T = curT(), rt = gpxOn ? primaryRoute() : null, last = lastOf(r);
-    var s = { mode: viewing ? 'archive' : 'live', km: r.km || 0, pos: null, alt: null, altEst: false, speed: null, t: 0, along: null, rem: null, started: true };
+    var s = { mode: viewing ? 'archive' : 'live', km: r.km || 0, pos: null, alt: null, altEst: false, speed: null, pace: null, t: 0, along: null, rem: null, started: true };
     if (T !== null) {
       s.mode = 'replay';
       var pos = posAt(r, T), d = distAt(r, T);
       if (!pos || d === null) { s.started = false; return s; }
       var pc = paceAtReplay(r, T, d);
-      s.pos = pos; s.km = d / 1000; s.speed = pc ? 3600 / pc : 0; s.t = Math.min(T, r.points[r.points.length - 1].t);
+      s.pos = pos; s.km = d / 1000; s.speed = pc ? 3600 / pc : 0; s.pace = pc || null; s.t = Math.min(T, r.points[r.points.length - 1].t);
     } else {
       s.pos = last; s.t = last && last.t || 0;
       s.speed = last && last.speed !== undefined && last.speed !== null ? last.speed * 3.6 : null;
+      s.pace = last && last.speed >= 0.3 ? 1000 / last.speed : (s.mode === 'live' && r.pace && r.pace.cur ? r.pace.cur : null); // pace saat ini (detik/km)
       s.alt = last && last.alt !== undefined && last.alt !== null ? last.alt : null;
     }
     if (rt && s.pos) {
@@ -1360,7 +1368,7 @@
     b.appendChild(rpRow('Jarak tempuh', s.km.toFixed(2) + ' km'));
     b.appendChild(rpRow('Sisa jarak', s.rem === null ? '-' : s.rem.toFixed(2) + ' km'));
     b.appendChild(rpRow('Ketinggian', s.alt === null ? '-' : (s.altEst ? '~' : '') + Math.round(s.alt) + ' m'));
-    b.appendChild(rpRow('Kecepatan', s.speed === null ? '-' : s.speed.toFixed(1) + ' km/jam', stale));
+    b.appendChild(rpRow('Pace', s.pace ? fmtPaceSec(s.pace) : '-', stale));
     var nb = neighbours(r);
     if (nb.ahead || nb.behind) {
       b.appendChild(el('hr', 'rp-hr'));
@@ -1475,6 +1483,12 @@
   }
   function raceTimeAt(r, t) { var s0 = evStartOf(r); return s0 && t > s0 ? t - s0 : 0; }
   function cpT(r, id) { var t = r.cp && r.cp[id] || 0, T = curT(); return T !== null && t > T ? 0 : t; } // saat putar ulang, checkpoint setelah waktu putar dianggap belum sampai
+  function lapPace(r) { // pace lap (km) terakhir yang sudah selesai; saat putar ulang sampai waktu putar
+    var sf = splitsFor(r), a = sf.s;
+    if (a.length) return { sec: a[a.length - 1], n: sf.off + a.length };
+    var ls = curT() === null && r.pace && r.pace.laps && r.pace.laps.length ? r.pace.laps : null;
+    return ls ? { sec: ls[ls.length - 1], n: r.pace.lapN || ls.length } : null;
+  }
   function detailView(r) {
     var w = el('div', 'rs-sec'), s = statAt(r), nb = neighbours(r), st = cpStations(), start = evStartOf(r);
     w.appendChild(elevProfile(r, s.along));
@@ -1492,7 +1506,8 @@
     function cell(k, v) { var c = el('div', 'rs-cell'); c.appendChild(el('div', 'rs-ck', k)); c.appendChild(el('div', 'rs-cv', v)); grid.appendChild(c); }
     cell('Peringkat', nb.rank ? ordID(nb.rank) + ' dari ' + nb.n : '-');
     cell('Jarak', s.km.toFixed(2) + ' km');
-    cell('Pace rata-rata', avg ? fmtPaceSec(3600 / avg) : '-');
+    var lp = lapPace(r);
+    cell(lp ? 'Pace / lap · km ' + lp.n : 'Pace / lap', lp ? fmtPaceSec(lp.sec) : '-');
     cell('Total naik', typeof r.elev === 'number' && s.mode !== 'replay' ? (r.elevEst ? '~' : '') + Math.round(r.elev).toLocaleString('id-ID') + ' m' : '-');
     cell('Ketinggian', s.alt === null ? '-' : (s.altEst ? '~' : '') + Math.round(s.alt).toLocaleString('id-ID') + ' m');
     cell('Sisa jarak', s.rem === null ? '-' : s.rem.toFixed(2) + ' km');
@@ -3351,15 +3366,26 @@
   }
   function followStop(msg) { follow.on = false; follow.rid = null; followUI(); renderLeaderboard(); if (msg) toast(msg); }
   // Pelari yang diikuti selalu di TENGAH area peta yang terlihat: bila lembar Detail/Splits menutupi sebagian peta (bawah di HP, kanan di desktop), titik tengah digeser.
+  function visibleOffset() { // geser (px) dari tengah peta ke tengah AREA PETA YANG TERLIHAT, setelah dikurangi menu pop-up dan lembar Detail/Splits
+    var mr = $('map').getBoundingClientRect(), L0 = mr.left, R0 = mr.right, T0 = mr.top, B0 = mr.bottom, l = L0, r = R0, t = T0, b = B0;
+    [sheet.root, $('side')].forEach(function (e) {
+      if (!e || e.hidden) return;
+      var cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden') return;
+      var q = e.getBoundingClientRect();
+      if (!q.width || q.right <= L0 || q.left >= R0 || q.bottom <= T0 || q.top >= B0) return;
+      var cx = (q.left + q.right) / 2, cy = (q.top + q.bottom) / 2, mx = (L0 + R0) / 2, my = (T0 + B0) / 2;
+      if (Math.abs(cx - mx) < (R0 - L0) * 0.12 && Math.abs(cy - my) < (B0 - T0) * 0.12) return; // menu tepat di tengah: tidak bisa dihindari
+      if (q.width >= (R0 - L0) * 0.7) { if (cy > my) b = Math.min(b, Math.max(q.top, T0)); else t = Math.max(t, Math.min(q.bottom, B0)); } // lebar penuh: menutup dari bawah / atas
+      else if (cx > mx) r = Math.min(r, Math.max(q.left, L0)); else l = Math.max(l, Math.min(q.right, R0)); // di sisi kanan / kiri
+    });
+    return { x: ((L0 + R0) - (l + r)) / 2, y: ((T0 + B0) - (t + b)) / 2 };
+  }
+  // Pelari yang diikuti selalu di TENGAH area peta yang terlihat (bukan tengah kontainer): menu di kiri / lembar Detail di kanan / menu di bawah menggeser titik tengah.
   function followCenter(p, first) {
-    var z = first ? Math.max(map.getZoom(), 15) : map.getZoom(), ll = L.latLng(p.lat, p.lon), ox = 0, oy = 0;
+    var z = first ? Math.max(map.getZoom(), 15) : map.getZoom(), ll = L.latLng(p.lat, p.lon);
     try {
-      var mr = $('map').getBoundingClientRect(), sr = sheet.root && !sheet.root.hidden ? sheet.root.getBoundingClientRect() : null;
-      if (sr && sr.width && sr.top < mr.bottom && sr.bottom > mr.top && sr.left < mr.right && sr.right > mr.left) {
-        if (sr.width > mr.width * 0.9) oy = (mr.bottom - Math.max(sr.top, mr.top)) / 2; // lembar di bawah (HP)
-        else ox = (mr.right - Math.max(sr.left, mr.left)) / 2;                           // kartu di kanan (desktop)
-      }
-      if (ox || oy) ll = map.unproject(map.project(ll, z).add([ox, oy]), z);
+      var o = visibleOffset();
+      if (o.x || o.y) ll = map.unproject(map.project(ll, z).add([o.x, o.y]), z);
     } catch (e) { /* tanpa penyesuaian */ }
     if (first) map.setView(ll, z, { animate: true });
     else map.panTo(ll, { animate: true, duration: 0.45, noMoveStart: true });
