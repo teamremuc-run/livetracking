@@ -677,16 +677,6 @@
         </select>
       </label>
       <button id="pause" type="button">Jeda</button>
-      <button id="sim-btn" type="button" class="primary" style="margin-left:6px" hidden>Simulasi</button>
-    </div>
-    <div id="sim-wrap" class="row" style="margin-top:6px;gap:6px" hidden>
-      <label>Jumlah pelari uji coba<input id="sim-n" type="number" min="1" max="50" value="5"></label>
-      <label>Jarak loop (km)<input id="sim-dist-min" type="number" min="1" max="100" value="3" style="width:55px"> s.d. <input id="sim-dist-max" type="number" min="1" max="100" value="5" style="width:55px"></label>
-      <button id="sim-use-loc" type="button" title="Gunakan pusat peta saat ini sebagai titik tengah rute simulasi">📍 Lokasi peta</button>
-      <button id="sim-go" type="button" class="primary">Buat pelari simulasi</button>
-      <button id="sim-stop" type="button">Hapus simulasi</button>
-      <span id="sim-info" class="stats"></span>
-      <span id="sim-loc" class="stats" style="font-size:11px;color:var(--muted)"></span>
     </div>
     <div id="stale-wrap" class="row" style="margin-top:6px;color:var(--bad);font-size:12.5px" hidden></div>
     <details id="gpx">
@@ -3360,51 +3350,6 @@
       panels.forEach(function (p) { p.classList.toggle('on', p.id === 'tab-' + t.dataset.tab); });
     }); });
   })();
-
-  // ---- Simulasi pelari uji coba ----
-  var simIds = new Set();
-  var simCenter = null; // {lat, lon} pusat rute simulasi
-  function simCount() { return runners.filter(function (r) { return simIds.has(r.id); }).length; }
-  function simInfo() { $('sim-info').textContent = simCount() + ' pelari simulasi aktif'; }
-  $('sim-btn').addEventListener('click', function () { $('sim-wrap').hidden = !$('sim-wrap').hidden; });
-  $('sim-use-loc').addEventListener('click', function () {
-    if (!map) { toast('Peta belum siap'); return; }
-    var c = map.getCenter();
-    simCenter = { lat: c.lat, lon: c.lng };
-    $('sim-loc').textContent = 'Pusat rute: ' + c.lat.toFixed(4) + ', ' + c.lng.toFixed(4);
-    toast('Pusat rute simulasi diatur dari lokasi peta saat ini');
-  });
-  $('sim-go').addEventListener('click', function () {
-    var n = +$('sim-n').value || 1;
-    var dMin = +$('sim-dist-min').value || 3;
-    var dMax = +$('sim-dist-max').value || 5;
-    if (dMax < dMin) { var t = dMin; dMin = dMax; dMax = t; }
-    if (!eventInfo) { toast('Buat event dulu sebelum simulasi'); return; }
-    var eid = eventInfo.id;
-    var items = [];
-    for (var i = 0; i < n; i++) {
-      var name = 'Sim ' + (runners.length + 1);
-      var id = 'sim' + Date.now() + i;
-      simIds.add(id);
-      var distKm = dMin + Math.random() * (dMax - dMin);
-      var lane = i % 4;
-      var simLat = simCenter ? simCenter.lat : 0;
-      var simLon = simCenter ? simCenter.lon : 0;
-      var color = randomColor();
-      runners.push({ id: id, name: name, url: 'sim:runner' + i, color: color, eventId: eid, sim: true, simDist: distKm, simLane: lane, simLat: simLat, simLon: simLon });
-      items.push({ id: id, name: name, url: 'sim:runner' + i, color: color, sim: true, simDist: distKm, simLane: lane, simLat: simLat, simLon: simLon });
-    }
-    adminOp({ op: 'importRunners', eventId: eid, items: items }).then(function () {
-      simInfo(); render();
-    });
-  });
-  $('sim-stop').addEventListener('click', function () {
-    var simRunners = runners.filter(function (r) { return simIds.has(r.id); });
-    if (!simRunners.length) { toast('Tidak ada pelari simulasi'); return; }
-    if (!confirm('Hapus semua pelari simulasi (' + simRunners.length + ')?')) return;
-    simRunners.forEach(function (r) { simIds.delete(r.id); adminOp({ op: 'removeRunner', id: r.id }); });
-    simInfo(); render();
-  });
 
   // ---- Peringatan pelari diam > X menit (tampil di menu admin, bukan hanya kartu) ----
   var STALE_MIN = 5;
