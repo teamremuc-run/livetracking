@@ -49,15 +49,6 @@
       raw: o
     };
   }
-  function metaOf(j) {
-    if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
-    var out = {};
-    Object.keys(j).forEach(function (k) {
-      var v = j[k];
-      out[k] = (Array.isArray(v) && v.length > 5) ? '[' + v.length + ' item]' : v;
-    });
-    return out;
-  }
   function extractPoints(json) {
     var best = [], seen = [];
     (function walk(n, depth) {
@@ -149,6 +140,6 @@
     }
     return pts;
   }
-  var api = { extractFromText: extractFromText, normPoint: normPoint, metaOf: metaOf, extractPoints: extractPoints, jsonFromHtml: jsonFromHtml };
+  var api = { extractFromText: extractFromText, normPoint: normPoint, extractPoints: extractPoints, jsonFromHtml: jsonFromHtml };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LTParse = api;
 })(typeof window !== 'undefined' ? window : this);
