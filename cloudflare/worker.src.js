@@ -823,21 +823,25 @@ export class Store {
     if (x.tail.length >= FLUSH_AT) await this.flush(eid, run.id, x);
   }
 
-  // Simulasi: buat titik palsu sepanjang rute sederhana (lingkaran 8) agar tim bisa latihan sebelum hari H.
-  // Setiap pelari sim punya lane sendiri (berdasarkan id) sehingga berjalan di jalur yang berbeda.
+  // Simulasi: buat titik palsu sepanjang rute lingkaran (loop) yang sama untuk semua pelari sim.
+  // Setiap pelari sim punya lane sendiri (berdasarkan id) sehingga berjalan di jalur yang berbeda pada lingkaran yang sama.
+  // Konfigurasi: run.simDist (jarak loop km), run.simLat/simLon (pusat rute). Default pusat (0,0) jika tidak ada.
   async pollSim(eid, run, x, ctx, now) {
     const s = this.s;
     x.fetchedAt = now;
     x.src = 'sim';
-    const lat0 = -7.2 + (run.id.charCodeAt(0) % 20) / 100;  // pusat titik mulai bervariasi per pelari
-    const lon0 = 112.7 + (run.id.charCodeAt(1) % 20) / 100;
-    const lane = (run.id.charCodeAt(2) || 0) % 4; // 4 lintasan berbeda
-    const phase = ((x.count || 0) * 0.15) % (Math.PI * 2); // gerak melingkar
-    const rA = 0.005 + (lane % 2) * 0.002, rB = 0.003 + ((lane + 1) % 2) * 0.002;
-    const lat = lat0 + Math.sin(phase) * rA + Math.sin(2 * phase) * 0.001;
-    const lon = lon0 + Math.cos(phase) * rB + Math.cos(3 * phase) * 0.001;
+    const sim = run.sim || {};
+    const lat0 = sim.lat != null ? +sim.lat : 0;
+    const lon0 = sim.lon != null ? +sim.lon : 0;
+    const distKm = sim.distKm != null ? +sim.distKm : 5;
+    const lane = sim.lane != null ? +sim.lane : (run.id.charCodeAt(0) % 4);
+    const radiusDeg = distKm / 111; // derajat per km (perkiraan di ekator)
+    const laneOffset = (lane - 1.5) * 0.003; // sebarkan lintasan antar pelari
+    const phase = ((x.count || 0) * 0.2) % (Math.PI * 2); // gerak melingkar
+    const lat = lat0 + Math.sin(phase) * radiusDeg + Math.sin(phase * 0.7) * 0.001 + laneOffset;
+    const lon = lon0 + Math.cos(phase) * radiusDeg + Math.cos(phase * 0.5) * 0.001;
     const d = x.last ? hav(x.last[1], x.last[2], lat, lon) : 0;
-    const p = { t: now, lat: lat, lon: lon, alt: 100 + Math.floor(Math.sin(phase) * 50), hr: 140 + Math.floor(Math.sin(phase) * 20), speed: d > 0 ? 3 + Math.sin(phase) : 3, dist: (x.pd || 0) + d };
+    const p = { t: now, lat, lon, alt: 100 + Math.floor(Math.sin(phase) * 50), hr: 140 + Math.floor(Math.sin(phase) * 20), speed: d > 0 ? 3 + Math.sin(phase) : 3, dist: (x.pd || 0) + d };
     addPoint(x, p);
     { const cl = ctx && ctx.cps && ctx.cps[eid]; if (cl && cl.length) for (const q of [p]) markCp(x, cl, q.t, q.lat, q.lon); }
     x.count++;
@@ -1729,7 +1733,7 @@ export class Store {
           if (!url) { bad_++; continue; }
           if (runners.some((r) => r.url === url)) { dup++; continue; }
           if (inEv(eid) >= 100) { bad_++; continue; }
-          runners.push({ id: (it && it.id && /^[\w-]{1,20}$/.test(String(it.id))) ? String(it.id) : newId(), name: cleanName(it.name, 'Pelari ' + (inEv(eid) + 1)), url, color: OKCOLOR.test(it.color) ? it.color : '#e6194b', eventId: eid, sim: !!it.sim });
+          runners.push({ id: (it && it.id && /^[\w-]{1,20}$/.test(String(it.id))) ? String(it.id) : newId(), name: cleanName(it.name, 'Pelari ' + (inEv(eid) + 1)), url, color: OKCOLOR.test(it.color) ? it.color : '#e6194b', eventId: eid, sim: !!it.sim, simDist: it && it.simDist != null ? +it.simDist : null, simLane: it && it.simLane != null ? +it.simLane : null, simLat: it && it.simLat != null ? +it.simLat : null, simLon: it && it.simLon != null ? +it.simLon : null });
           added++;
         }
         await s.put('runners', runners);

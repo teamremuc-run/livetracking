@@ -681,9 +681,12 @@
     </div>
     <div id="sim-wrap" class="row" style="margin-top:6px;gap:6px" hidden>
       <label>Jumlah pelari uji coba<input id="sim-n" type="number" min="1" max="50" value="5"></label>
+      <label>Jarak loop (km)<input id="sim-dist-min" type="number" min="1" max="100" value="3" style="width:55px"> s.d. <input id="sim-dist-max" type="number" min="1" max="100" value="5" style="width:55px"></label>
+      <button id="sim-use-loc" type="button" title="Gunakan pusat peta saat ini sebagai titik tengah rute simulasi">📍 Lokasi peta</button>
       <button id="sim-go" type="button" class="primary">Buat pelari simulasi</button>
       <button id="sim-stop" type="button">Hapus simulasi</button>
       <span id="sim-info" class="stats"></span>
+      <span id="sim-loc" class="stats" style="font-size:11px;color:var(--muted)"></span>
     </div>
     <div id="stale-wrap" class="row" style="margin-top:6px;color:var(--bad);font-size:12.5px" hidden></div>
     <details id="gpx">
@@ -2290,7 +2293,7 @@
       cfgError = '';
       isAdmin = !!d.admin;
       if (auth.token && !isAdmin) { auth = { token: '', exp: 0 }; saveAuth(); }
-      corosFast = !!d.corosFast; $('coros-fast').checked = corosFast;
+      corosFast = !!d.corosFast;
       if (d.interval && d.interval !== serverInterval) { serverInterval = d.interval; schedule(); } else if (effInterval() !== curEff) schedule();
       $('interval').value = String(serverInterval);
       activeList = d.active || []; eventList = d.events || []; evRoutesMap = d.evRoutes || {}; autoEventId = d.autoEventId || '';
@@ -2612,7 +2615,7 @@
     $('io').hidden = !isAdmin;
     $('pend').hidden = !isAdmin;
     $('gpx-admin').hidden = !routesEditable();
-    $('interval-wrap').hidden = !isAdmin; $('cfast-wrap').hidden = !isAdmin;
+    $('interval-wrap').hidden = !isAdmin;
     $('pause').hidden = !isAdmin;
     $('gpx').hidden = !isAdmin;
     $('sim-btn').hidden = !isAdmin; $('sim-wrap').hidden = !isAdmin; $('stale-wrap').hidden = !isAdmin;
@@ -3331,7 +3334,6 @@
     apply();
   })();
   try { if (!tvMode && (ON_ADMIN_PATH || localStorage.getItem(MENUKEY) === '1')) setMenu(true); } catch (e) { /* abaikan */ }
-  $('coros-fast').addEventListener('change', function () { adminOp({ op: 'setSettings', corosFast: this.checked }); });
   $('gpx-use').addEventListener('change', function () { adminOp({ op: 'setSettings', useGpx: this.checked }); });
   $('interval').addEventListener('change', function () { adminOp({ op: 'setSettings', interval: +$('interval').value }); });
   var FitCtl = L.Control.extend({ // pengganti tombol "Lihat semua": ikon kecil di peta
@@ -3361,11 +3363,22 @@
 
   // ---- Simulasi pelari uji coba ----
   var simIds = new Set();
+  var simCenter = null; // {lat, lon} pusat rute simulasi
   function simCount() { return runners.filter(function (r) { return simIds.has(r.id); }).length; }
   function simInfo() { $('sim-info').textContent = simCount() + ' pelari simulasi aktif'; }
   $('sim-btn').addEventListener('click', function () { $('sim-wrap').hidden = !$('sim-wrap').hidden; });
+  $('sim-use-loc').addEventListener('click', function () {
+    if (!map) { toast('Peta belum siap'); return; }
+    var c = map.getCenter();
+    simCenter = { lat: c.lat, lon: c.lng };
+    $('sim-loc').textContent = 'Pusat rute: ' + c.lat.toFixed(4) + ', ' + c.lng.toFixed(4);
+    toast('Pusat rute simulasi diatur dari lokasi peta saat ini');
+  });
   $('sim-go').addEventListener('click', function () {
     var n = +$('sim-n').value || 1;
+    var dMin = +$('sim-dist-min').value || 3;
+    var dMax = +$('sim-dist-max').value || 5;
+    if (dMax < dMin) { var t = dMin; dMin = dMax; dMax = t; }
     if (!eventInfo) { toast('Buat event dulu sebelum simulasi'); return; }
     var eid = eventInfo.id;
     var items = [];
@@ -3373,11 +3386,17 @@
       var name = 'Sim ' + (runners.length + 1);
       var id = 'sim' + Date.now() + i;
       simIds.add(id);
-      runners.push({ id: id, name: name, url: 'sim:runner' + i, color: randomColor(), eventId: eid, sim: true });
-      items.push({ name: name, url: 'sim:runner' + i, color: randomColor() });
+      var distKm = dMin + Math.random() * (dMax - dMin);
+      var lane = i % 4;
+      var simLat = simCenter ? simCenter.lat : 0;
+      var simLon = simCenter ? simCenter.lon : 0;
+      var color = randomColor();
+      runners.push({ id: id, name: name, url: 'sim:runner' + i, color: color, eventId: eid, sim: true, simDist: distKm, simLane: lane, simLat: simLat, simLon: simLon });
+      items.push({ id: id, name: name, url: 'sim:runner' + i, color: color, sim: true, simDist: distKm, simLane: lane, simLat: simLat, simLon: simLon });
     }
-    adminOp({ op: 'importRunners', eventId: eid, items: items });
-    simInfo(); render();
+    adminOp({ op: 'importRunners', eventId: eid, items: items }).then(function () {
+      simInfo(); render();
+    });
   });
   $('sim-stop').addEventListener('click', function () {
     var simRunners = runners.filter(function (r) { return simIds.has(r.id); });
