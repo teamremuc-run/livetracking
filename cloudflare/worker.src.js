@@ -1166,13 +1166,6 @@ export class Store {
     await s.put('events', events);
     await this.qlog('event', 'Event "' + ev.name + '" selesai & diarsipkan (' + ev.runners.length + ' pelari)');
     await this.notify('Event berakhir', ev.name + ' selesai dengan ' + ev.runners.length + ' pelari', 'ev-end-' + ev.id);
-    // Cadangan ekspor otomatis jejak semua pelari saat event selesai (JSON lengkap untuk arsip).
-    try {
-      const backup = await this.exportData({ event: ev.id, runner: 'all', fmt: 'json' });
-      const txt = await backup.text();
-      await s.put('backup:' + ev.id, { at: Date.now(), data: txt });
-      await this.qlog('event', 'Cadangan ekspor otomatis disimpan untuk event "' + ev.name + '"');
-    } catch (e) { await this.qlog('event', 'Gagal cadangan ekspor event "' + ev.name + '": ' + String((e && e.message) || e)); }
     await this.rearm();
   }
 

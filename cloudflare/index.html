@@ -94,14 +94,6 @@
   .row select { min-height: 36px; padding: 5px 9px; }
   #pctl { display: flex; }
   #fit, #pause { flex: 1 1 0; color: var(--fg); }
-  #interval-wrap, #cfast-wrap { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12.5px; color: var(--muted); margin-bottom: 0; }
-  #interval-wrap select { min-height: 34px; padding: 4px 8px; font-size: 12.5px; }
-  /* Admin tabs: pecah menu panjang jadi tab */
-  .admintabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 8px 0 4px; overflow-x: auto; }
-  .admintab { flex: none; border: 1px solid var(--line); border-bottom: 0; border-radius: var(--r-sm) var(--r-sm) 0 0; background: var(--surface); color: var(--muted); padding: 6px 12px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
-  .admintab.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-  .admintabpanel { display: none; padding: 4px 0; }
-  .admintabpanel.on { display: block; }
 
   /* ---- Kartu event ---- */
   #eventbox { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; margin-bottom: 12px; box-shadow: var(--shadow); font-size: 14px; }
@@ -585,14 +577,7 @@
       <input id="url" placeholder="Tempel link livetrack.garmin.com / s.coros.com" autocomplete="off" required>
       <button class="primary" type="submit">Tambah pelari</button>
     </form>
-    <div class="admintabs">
-      <button class="admintab on" data-tab="pelari">Pelari</button>
-      <button class="admintab" data-tab="event">Event</button>
-      <button class="admintab" data-tab="rute">Rute</button>
-      <button class="admintab" data-tab="pengaturan">Pengaturan</button>
-    </div>
-    <div class="admintabpanel on" id="tab-pelari">
-      <div id="eventbox">
+    <div id="eventbox">
       <div class="evline" id="evline"></div>
       <details id="ev-new" hidden><summary>＋ Buat event</summary>
       <div class="seg" id="ev-mode"><button type="button" data-m="single" class="on">Satu event</button><button type="button" data-m="multi">Beberapa kategori</button></div>
@@ -736,16 +721,6 @@
     </details>
     <section id="lb" hidden aria-label="Papan peringkat"></section>
     <div id="list"></div>
-    </div>
-    <div class="admintabpanel" id="tab-event">
-      <p class="stats">Pengaturan event, simulasi, dan peringatan pelari diam di tab Pelari (bagian Event &amp; Simulasi).</p>
-    </div>
-    <div class="admintabpanel" id="tab-rute">
-      <p class="stats">Rute GPX dan checkpoint di tab Pelari (bagian Rute GPX &amp; Checkpoint).</p>
-    </div>
-    <div class="admintabpanel" id="tab-pengaturan">
-      <p class="stats">Antrean email, impor/ekspor, dan log di tab Pelari (bagian Pengaturan).</p>
-    </div>
   </div>
   <button id="toggle" type="button" title="Buka / tutup menu" aria-expanded="false">☰ Menu</button>
   <button id="help-btn" type="button" title="Tentang aplikasi ini" aria-label="Tentang aplikasi ini">?</button>
@@ -1571,14 +1546,6 @@
     var prevT = start, prevKm = 0, lastReached = -1;
     rows.forEach(function (q, i) { if (q.t) lastReached = i; });
     var peers = sameEventRunners(r);
-    // Precompute waktu lewat tiap checkpoint untuk semua pelari sebagaimana, biar tidak O(rows x peers)
-    var peerTimes = {};
-    peers.forEach(function (p) {
-      if (p.cp) Object.keys(p.cp).forEach(function (cid) {
-        if (!peerTimes[cid]) peerTimes[cid] = [];
-        peerTimes[cid].push(p.cp[cid]);
-      });
-    });
     rows.forEach(function (q, i) {
       var row = el('div', 'sp-row' + (q.t ? '' : ' nr') + (i === lastReached ? ' cur' : ''));
       var nm = el('span', 'sp-n'); nm.appendChild(el('b', null, q.name));
@@ -1586,11 +1553,7 @@
       row.appendChild(nm);
       if (!q.t) { row.appendChild(el('span', 'sp-nr', 'Belum sampai')); w.appendChild(row); return; }
       var place = '-', cnt = 0, before = 0;
-      if (q.id && peerTimes[q.id]) {
-        var times = peerTimes[q.id].sort(function (a, b) { return a - b; });
-        cnt = times.length;
-        for (var k = 0; k < times.length; k++) { if (times[k] < q.t) before++; else break; }
-      }
+      if (q.id) peers.forEach(function (p) { var t2 = cpT(p, q.id); if (t2) { cnt++; if (t2 < q.t) before++; } });
       if (q.id) place = ordID(before + 1) + ' dari ' + cnt;
       row.appendChild(el('span', 'sp-p', place));
       var seg = prevT && q.t > prevT ? q.t - prevT : 0, dk = q.km !== null && prevKm !== null ? q.km - prevKm : null;
@@ -2656,7 +2619,7 @@
       });
       if (effInterval() !== curEff) schedule();
       var had = autoFitDone;
-      render(); renderEvent(); staleWarning();
+      render(); renderEvent();
       if (tvMode && !tvStarted && runners.length) { tvStarted = true; follow.on = true; follow.rid = null; followTick = Date.now(); followStep(true); followUI(); renderLeaderboard(); }
       if (autoFit && !had && runners.some(function (r) { return r.points.length; })) { autoFitDone = true; fitAll(); }
     } catch (e) {

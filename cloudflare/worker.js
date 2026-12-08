@@ -54,6 +54,15 @@ const LTParse = (function () { var module = { exports: {} };
       raw: o
     };
   }
+  function metaOf(j) {
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
+    var out = {};
+    Object.keys(j).forEach(function (k) {
+      var v = j[k];
+      out[k] = (Array.isArray(v) && v.length > 5) ? '[' + v.length + ' item]' : v;
+    });
+    return out;
+  }
   function extractPoints(json) {
     var best = [], seen = [];
     (function walk(n, depth) {
@@ -145,7 +154,7 @@ const LTParse = (function () { var module = { exports: {} };
     }
     return pts;
   }
-  var api = { extractFromText: extractFromText, normPoint: normPoint, extractPoints: extractPoints, jsonFromHtml: jsonFromHtml };
+  var api = { extractFromText: extractFromText, normPoint: normPoint, metaOf: metaOf, extractPoints: extractPoints, jsonFromHtml: jsonFromHtml };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LTParse = api;
 })(typeof window !== 'undefined' ? window : this);
 
@@ -1311,13 +1320,6 @@ export class Store {
     await s.put('events', events);
     await this.qlog('event', 'Event "' + ev.name + '" selesai & diarsipkan (' + ev.runners.length + ' pelari)');
     await this.notify('Event berakhir', ev.name + ' selesai dengan ' + ev.runners.length + ' pelari', 'ev-end-' + ev.id);
-    // Cadangan ekspor otomatis jejak semua pelari saat event selesai (JSON lengkap untuk arsip).
-    try {
-      const backup = await this.exportData({ event: ev.id, runner: 'all', fmt: 'json' });
-      const txt = await backup.text();
-      await s.put('backup:' + ev.id, { at: Date.now(), data: txt });
-      await this.qlog('event', 'Cadangan ekspor otomatis disimpan untuk event "' + ev.name + '"');
-    } catch (e) { await this.qlog('event', 'Gagal cadangan ekspor event "' + ev.name + '": ' + String((e && e.message) || e)); }
     await this.rearm();
   }
 
