@@ -528,6 +528,23 @@
     @keyframes menuinL { from { opacity: 0; transform: translate(-14px, -50%); } to { opacity: 1; transform: translate(0, -50%); } }
     body.menu-open:not(.tv):not(.picking) #side, body.menu-open.dock:not(.tv):not(.picking) #side { animation-name: menuinL; }
   }
+
+  /* Dropdown / combobox: judul panjang dipotong dengan "…" (bukan melebar keluar kartu); teks lengkap ada di tooltip & daftar pilihan */
+  #side select { display: block; max-width: 100%; min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+  #side label:has(> select), #side .row > label { min-width: 0; max-width: 100%; }
+  #ev-sel-wrap, #ev-pick-wrap, #auto-wrap label { display: flex; flex-direction: column; gap: 3px; flex: 1 1 160px; min-width: 0; max-width: 100%; }
+  #ev-sel, #ev-pick, #auto-sel, #ex-runner { width: 100%; }
+  #auto-wrap label { flex-direction: row; align-items: center; flex-wrap: nowrap; }
+  #auto-wrap select { flex: 1 1 0; width: auto; }
+  /* Ukuran menu bisa diatur: tarik pegangan di pojok (dobel klik = kembali ke ukuran awal) */
+  #side-rs { position: sticky; bottom: 0; display: none; width: 26px; height: 26px; margin: -26px 0 0 auto; cursor: nwse-resize; touch-action: none; z-index: 3;
+    background: linear-gradient(135deg, transparent 0 48%, var(--muted) 48% 54%, transparent 54% 66%, var(--muted) 66% 72%, transparent 72% 84%, var(--muted) 84% 90%, transparent 90%); opacity: .75; border-radius: 0 0 var(--r) 0; }
+  #side-rs:hover, #side-rs.on { opacity: 1; }
+  body.menu-open:not(.tv) #side-rs { display: block; }
+  body.dock:not(.tv) #side-rs { bottom: auto; top: 0; margin: 0 0 -26px auto; cursor: nesw-resize; transform: scaleY(-1); }
+  body.sized-w:not(.tv) #side { width: var(--mw); }
+  body.sized-h:not(.tv) #side { height: var(--mh); max-height: var(--mh); }
+  body.resizing { user-select: none; }
 </style>
 </head>
 <body>
@@ -2774,6 +2791,7 @@
   }
   $('ex-go').addEventListener('click', function () { download($('ex-runner').value, $('ex-fmt').value); });
   $('ex-all').addEventListener('click', function () { download('all', 'json'); });
+  document.addEventListener('change', function (e) { var t = e.target; if (t && t.tagName === 'SELECT' && t.selectedOptions && t.selectedOptions[0]) t.title = t.selectedOptions[0].textContent; });
   $('ev-sel').addEventListener('change', async function () {
     selEventId = this.value; saveSel(); autoFitDone = false; liveEventId = '__none__';
     await loadConfig();
@@ -3223,6 +3241,41 @@
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !tvMode && document.body.classList.contains('menu-open') && (!sheet.root || sheet.root.hidden)) setMenu(false); });
   function syncDock() { document.body.classList.toggle('dock', !tvMode && !!((follow && follow.on) || runners.some(function (r) { return r.open; }))); }
   setInterval(syncDock, 300); syncDock();
+
+  // ---- Ukuran menu pop-up diatur pengguna (tarik pegangan pojok), disimpan per tata letak ----
+  (function () {
+    var KEY = 'ltm.menusize.v1', rs = document.createElement('div'), side = $('side'), sizes = {};
+    rs.id = 'side-rs'; rs.title = 'Tarik untuk mengubah ukuran menu (dobel klik: ukuran awal)'; rs.setAttribute('aria-hidden', 'true'); side.appendChild(rs);
+    try { sizes = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { sizes = {}; }
+    function lay() { var b = document.body; return b.classList.contains('dock') ? 'dock' : (window.innerWidth >= 820 ? 'desk' : 'mob'); }
+    function clamp(w, h) { return { w: w ? Math.max(280, Math.min(w, window.innerWidth - 20)) : 0, h: h ? Math.max(180, Math.min(h, window.innerHeight - 90)) : 0 }; }
+    var cur = '';
+    function apply() {
+      var k = lay(), z = sizes[k] || {}, c = clamp(z.w, z.h), b = document.body;
+      b.classList.toggle('sized-w', !!c.w); b.classList.toggle('sized-h', !!c.h);
+      if (c.w) b.style.setProperty('--mw', c.w + 'px'); if (c.h) b.style.setProperty('--mh', c.h + 'px');
+      cur = k;
+    }
+    function save() { try { localStorage.setItem(KEY, JSON.stringify(sizes)); } catch (e) { /* abaikan */ } }
+    var d = null;
+    rs.addEventListener('pointerdown', function (e) {
+      var q = side.getBoundingClientRect(), k = lay();
+      d = { x: e.clientX, y: e.clientY, w: q.width, h: q.height, k: k, fx: k === 'desk' ? 1 : 2, fy: k === 'desk' ? 2 : (k === 'dock' ? -1 : 2) };
+      try { rs.setPointerCapture(e.pointerId); } catch (x) { }
+      rs.classList.add('on'); document.body.classList.add('resizing'); e.preventDefault();
+    });
+    rs.addEventListener('pointermove', function (e) {
+      if (!d) return;
+      var c = clamp(d.w + (e.clientX - d.x) * d.fx, d.h + (e.clientY - d.y) * d.fy);
+      sizes[d.k] = { w: c.w, h: c.h }; apply();
+    });
+    function end() { if (!d) return; d = null; rs.classList.remove('on'); document.body.classList.remove('resizing'); save(); }
+    rs.addEventListener('pointerup', end); rs.addEventListener('pointercancel', end);
+    rs.addEventListener('dblclick', function () { delete sizes[lay()]; save(); document.body.style.removeProperty('--mw'); document.body.style.removeProperty('--mh'); apply(); });
+    setInterval(function () { if (!d && lay() !== cur) { document.body.style.removeProperty('--mw'); document.body.style.removeProperty('--mh'); apply(); } }, 300);
+    window.addEventListener('resize', function () { if (!d) apply(); });
+    apply();
+  })();
   try { if (!tvMode && (ON_ADMIN_PATH || localStorage.getItem(MENUKEY) === '1')) setMenu(true); } catch (e) { /* abaikan */ }
   $('coros-fast').addEventListener('change', function () { adminOp({ op: 'setSettings', corosFast: this.checked }); });
   $('gpx-use').addEventListener('change', function () { adminOp({ op: 'setSettings', useGpx: this.checked }); });
