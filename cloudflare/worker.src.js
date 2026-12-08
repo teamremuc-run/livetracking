@@ -509,7 +509,9 @@ const AUTO_NEEDS_GPX = false;
 const MAX_ACTIVE_EVENTS = 10;   // event yang boleh aktif (berjalan/terjadwal) bersamaan
 const QLOG_MAX = 150;       // jumlah baris log antrean yang disimpan (admin melihatnya di panel "Log antrean")
 const CP_R = 120;           // meter: pelari dianggap melewati checkpoint bila titiknya sedekat ini (waktu = titik PERTAMA di dalam radius)
-const MAX_CP = 20;          // checkpoint per event
+const MAX_CP = 60;          // titik (checkpoint waktu + waypoint) per event
+const CP_TYPES = ['cp', 'water', 'food', 'toilet', 'rest', 'trail', 'general']; // jenis titik; hanya yang timing !== false dicatat waktu lewatnya
+const timingOnly = (list) => (list || []).filter((c) => c && c.timing !== false);
 const ACCEPT_M = 1500;      // pelari hasil terima-otomatis harus berada sejauh ini dari rute GPX event (sama dengan OFF_CLEAR_M); selain itu dihapus
 const OFF_ALERT_M = 2000;   // peringatan jika pelari lebih jauh dari ini dari rute acuan
 const OFF_CLEAR_M = 1500;   // dianggap kembali ke jalur jika lebih dekat dari ini (hysteresis; mencegah peringatan berulang)
@@ -1092,7 +1094,7 @@ export class Store {
     cand.sort((a, b) => a[2].fetchedAt - b[2].fetchedAt);
     const due = cand.slice(0, PER_TICK);
     const ctx = { n: 0, cps: {} };
-    for (const ev of running) ctx.cps[ev.id] = (await s.get('cps:' + ev.id)) || [];
+    for (const ev of running) ctx.cps[ev.id] = timingOnly(await s.get('cps:' + ev.id));
     await pool(due.map(([ev, r, x]) => () => this.pollOne(ev.id, r, x, ctx)), POOL);
     for (const ev of running) {
       const live = lives[ev.id];
@@ -1128,7 +1130,7 @@ export class Store {
   }
   // Hitung ulang waktu lewat checkpoint semua pelari event dari SELURUH titik tersimpan (checkpoint diubah / pelari dipindah).
   async rescanCps(eid, rids) {
-    const cps = (await this.s.get('cps:' + eid)) || [];
+    const cps = timingOnly(await this.s.get('cps:' + eid));
     const live = await this.getLive(eid);
     for (const id of (rids || Object.keys(live.runners))) {
       const x = live.runners[id];
@@ -1744,7 +1746,7 @@ export class Store {
         const list = [];
         for (const c of (Array.isArray(b.items) ? b.items : []).slice(0, MAX_CP)) {
           if (!c || !isFinite(c.lat) || !isFinite(c.lon) || Math.abs(c.lat) > 90 || Math.abs(c.lon) > 180) continue;
-          list.push({ id: /^[\w-]{1,8}$/.test(String(c.id || '')) ? String(c.id) : newId(), name: cleanName(c.name, 'CP ' + (list.length + 1)), lat: +(+c.lat).toFixed(5), lon: +(+c.lon).toFixed(5), cutoff: +c.cutoff > 0 ? Math.round(+c.cutoff) : 0 });
+          list.push({ id: /^[\w-]{1,8}$/.test(String(c.id || '')) ? String(c.id) : newId(), name: cleanName(c.name, 'CP ' + (list.length + 1)), lat: +(+c.lat).toFixed(5), lon: +(+c.lon).toFixed(5), cutoff: +c.cutoff > 0 ? Math.round(+c.cutoff) : 0, type: CP_TYPES.includes(c.type) ? c.type : 'cp', timing: !(c.timing === false || c.timing === 0) });
         }
         await s.put('cps:' + pe.ev.id, list);
         if (pe.ev.status === 'running') await this.rescanCps(pe.ev.id);
@@ -1774,7 +1776,7 @@ export class Store {
         if (n > 6000) return bad('Rute terlalu besar');
         const wpts = [];
         for (const w of (Array.isArray(rt.wpts) ? rt.wpts : []).slice(0, 200)) {
-          if (w && isFinite(w.lat) && isFinite(w.lon)) wpts.push({ lat: +(+w.lat).toFixed(5), lon: +(+w.lon).toFixed(5), name: cleanName(w.name, '') });
+          if (w && isFinite(w.lat) && isFinite(w.lon)) wpts.push({ lat: +(+w.lat).toFixed(5), lon: +(+w.lon).toFixed(5), name: cleanName(w.name, ''), sym: String(w.sym || '').replace(/[^\w .,/&()-]/g, '').slice(0, 40) });
         }
         const id = newId();
         const meta = { id, name: cleanName(rt.name, 'Rute ' + (routes.length + 1)), km: Math.max(0, +rt.km || 0), color: OKCOLOR.test(rt.color) ? rt.color : '#7c3aed', n };

@@ -66,4 +66,9 @@ ok(emailAuto([mk('50K', { status: 'running' })]) === true && emailAuto([]) === f
 const ar = await post({ op: 'addRoute', eventId: evsNow[0].id, route: { name: 'T', km: 1, segs: [[[-7.6, 111.2, 1234.4], [-7.601, 111.201], [-7.602, 111.202, 'x']]] } });
 const sr = ar.ok ? await storage.get('route:' + ar.id) : null;
 ok(sr && sr.segs[0][0].length === 3 && sr.segs[0][0][2] === 1234 && sr.segs[0][1].length === 2 && sr.segs[0][2].length === 2, 'addRoute menyimpan elevasi bulat (m) sebagai elemen ke-3 (' + (ar.error || '') + ')');
+// Checkpoint waktu vs waypoint: jenis & timing tersimpan; titik lama tanpa field dianggap checkpoint waktu
+const sc = await post({ op: 'setCheckpoints', eventId: evsNow[0].id, items: [
+  { name: 'Pos 1', lat: -7.6, lon: 111.2, cutoff: 0 }, { name: 'Mata air', lat: -7.61, lon: 111.21, type: 'water', timing: false }, { name: 'X', lat: -7.62, lon: 111.22, type: 'bogus' }] });
+const cl = await storage.get('cps:' + evsNow[0].id);
+ok(sc.ok && cl.length === 3 && cl[0].type === 'cp' && cl[0].timing === true && cl[1].type === 'water' && cl[1].timing === false && cl[2].type === 'cp', 'setCheckpoints menyimpan type/timing (default cp & waktu; jenis tak dikenal -> cp)');
 process.exit(fails ? 1 : 0);

@@ -164,6 +164,10 @@
   .cprow .cpb { color: var(--muted); font-size: 12px; }
   .cprow.late .cpt { color: var(--bad); font-weight: 700; }
   .cprow .cpx { background: none; border: 0; color: var(--muted); cursor: pointer; min-height: 32px; min-width: 32px; }
+  .wpi { background: none; border: 0; } .wpi-in { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #fff; border: 2px solid #64748b; font-size: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+  .wpi-in.tm { border-color: #f59e0b; } .cprow .cpn small { color: var(--muted); font-weight: 400; }
+  .evt.chk { display: flex; align-items: center; gap: 8px; } .evt.chk input { width: 18px; height: 18px; flex: none; }
+  #cps .row button { flex: 0 0 auto; } #cp-type { width: 100%; }
   #cps .row input { flex: 1 1 90px; min-width: 0; }
   .bulkbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: var(--r); background: var(--surface); }
   .bulkbar select { flex: 1 1 120px; min-width: 0; }
@@ -410,6 +414,7 @@
   .rs-prof { width: 100%; height: auto; display: block; margin: 4px 0 8px; background: var(--bg); border: 1px solid var(--line-soft); border-radius: 8px; }
   .rs-prof .gl { stroke: var(--line); stroke-width: .6; } .rs-prof .ax { fill: var(--muted); font-size: 9px; }
   .rs-prof .area { fill: color-mix(in srgb, var(--accent-text) 18%, transparent); } .rs-prof .ln { fill: none; stroke: var(--accent-text); stroke-width: 1.6; stroke-linejoin: round; }
+  .rs-prof .cpi { font-size: 9px; pointer-events: none; }
   .rs-prof .cpl { stroke: var(--muted); stroke-width: .8; stroke-dasharray: 3 3; } .rs-prof .cpp { fill: var(--muted); stroke: var(--surface); stroke-width: 1.5; }
   .rs-prof .me { fill: var(--accent-text); } .rs-prof .met { fill: #fff; font-size: 10px; font-weight: 600; } .rs-prof .dot { fill: var(--accent-text); stroke: #fff; stroke-width: 2; }
   .rs-big { padding: 8px 0 4px; } .rs-biglbl { color: var(--muted); font-size: 13px; } .rs-bigv { font: 700 32px/1.1 var(--f-num); }
@@ -615,14 +620,23 @@
       </details>
     </details>
     <details id="cps" hidden>
-      <summary>Checkpoint &amp; batas waktu <span id="cps-n"></span></summary>
+      <summary>Checkpoint &amp; waypoint <span id="cps-n"></span></summary>
       <div id="cps-note" class="stats"></div>
       <div id="cps-list"></div>
       <div id="cps-admin" hidden>
-        <label class="evt">Nama titik<input id="cp-name" maxlength="40" placeholder="mis. CP1 km 10"></label>
+        <label class="evt">Jenis titik<select id="cp-type"></select></label>
+        <div class="evt hint" id="cp-typeinfo"></div>
+        <label class="evt">Nama titik<input id="cp-name" maxlength="40" placeholder="mis. Pos 1 / Mata air"></label>
+        <div id="cp-routebox" hidden>
+          <div class="evt">Posisi di jalur GPX <b id="cp-rtname"></b></div>
+          <div class="row"><input id="cp-km" inputmode="decimal" placeholder="Kilometer, mis. 12.5"><button id="cp-km-go" type="button">Taruh di km</button><button id="cp-pickr" type="button">Klik di jalur</button></div>
+        </div>
+        <div class="evt hint" id="cp-norte">Unggah GPX di event ini dulu untuk menaruh titik berdasarkan kilometer atau klik di jalur. Atau isi Lat/Lon manual.</div>
         <div class="row"><input id="cp-lat" inputmode="decimal" placeholder="Lat"><input id="cp-lon" inputmode="decimal" placeholder="Lon"><button id="cp-pick" type="button">Klik di peta</button></div>
-        <label class="evt">Batas waktu lewat, WIB 24 jam (opsional)<input id="cp-cut" type="datetime-local"></label>
-        <div class="row"><button id="cp-add" type="button" class="primary">Tambah checkpoint</button></div>
+        <label class="evt chk"><input id="cp-timing" type="checkbox" checked> Catat waktu lewat (masuk tabel Splits &amp; hasil)</label>
+        <label class="evt" id="cp-cutwrap">Batas waktu lewat, WIB 24 jam (opsional)<input id="cp-cut" type="datetime-local"></label>
+        <div class="row"><button id="cp-add" type="button" class="primary">Tambah titik</button></div>
+        <div class="row"><button id="cp-import" type="button" hidden>Impor waypoint dari GPX</button></div>
       </div>
     </details>
     <details id="io" hidden>
@@ -870,12 +884,38 @@
     if (age > 15 * 60000) return { text: '🚨 perlu dicek ' + gap, sev: 1, title: 'Tidak ada titik baru lebih dari 15 menit dan bukan di checkpoint. Bisa sinyal/baterai habis atau butuh bantuan.' };
     return { text: '⚠ diam ' + gap, sev: 0, title: 'Tidak ada titik baru lebih dari 5 menit.' };
   }
+  // Jenis titik (checkpoint & waypoint). Padanan simbol Garmin / COROS dipakai sebagai panduan dan saat impor waypoint dari GPX.
+  var CP_TYPES = [
+    { id: 'cp', icon: '🚩', label: 'Checkpoint waktu', garmin: 'Flag / titik timing', coros: 'Named Pin', timing: true },
+    { id: 'water', icon: '💧', label: 'Sumber air', garmin: 'Drinking Water / Water', coros: 'Water Station' },
+    { id: 'food', icon: '🍌', label: 'Makan & logistik', garmin: 'Food, Aid Station, Restaurant, Convenience Store', coros: 'Supply / Feed' },
+    { id: 'toilet', icon: '🚻', label: 'Toilet & fasilitas', garmin: 'Restroom, Shower', coros: 'Toilet' },
+    { id: 'rest', icon: '⛺', label: 'Tempat istirahat / kemah', garmin: 'Campground, Lodging / Hotel, Picnic Area', coros: 'Campsite, Hut / Cabin' },
+    { id: 'trail', icon: '⛰️', label: 'Titik jalur & puncak', garmin: 'Trailhead, Summit, Scenic Area, Danger', coros: 'Named Pin (kustom)' },
+    { id: 'general', icon: '📍', label: 'Penanda umum / bebas', garmin: 'Flag, Pin, Triangle, Circle (aneka warna)', coros: 'Named Pin / Voice Pin (catatan suara)' }
+  ];
+  function cpTypeOf(c) { var id = c && c.type || 'cp'; return CP_TYPES.filter(function (t) { return t.id === id; })[0] || CP_TYPES[0]; }
+  function isTiming(c) { return !c || c.timing !== false; } // titik lama (tanpa field) = checkpoint waktu
+  function guessType(sym, name) { // dari simbol/nama waypoint GPX
+    var t = (String(sym || '') + ' ' + String(name || '')).toLowerCase();
+    if (/water|air minum|mata air|sumber air|spring|fountain/.test(t)) return 'water';
+    if (/restroom|toilet|shower|\bwc\b|kamar mandi/.test(t)) return 'toilet';
+    if (/food|aid|restaurant|convenience|store|warung|makan|supply|feed|snack|minimarket/.test(t)) return 'food';
+    if (/camp|lodging|hotel|picnic|\bhut\b|cabin|shelter|basecamp|tenda|penginapan/.test(t)) return 'rest';
+    if (/trailhead|summit|puncak|scenic|danger|bahaya|peak|viewpoint|pos pendakian/.test(t)) return 'trail';
+    return 'general';
+  }
+  function wpIcon(c) {
+    var ty = cpTypeOf(c), d = el('span', 'wpi-in' + (isTiming(c) ? ' tm' : ''), ty.icon);
+    return L.divIcon({ className: 'wpi', html: d, iconSize: [30, 30], iconAnchor: [15, 15] });
+  }
   function setCps(list) {
     cpList = list || [];
     cpLayer.clearLayers();
     cpList.forEach(function (c) {
-      var m = L.circleMarker([c.lat, c.lon], { radius: 8, color: '#fff', weight: 2, fillColor: '#f59e0b', fillOpacity: 1 });
-      m.bindTooltip('🚩 ' + c.name + (c.cutoff ? ' · batas ' + fmtClock(c.cutoff) + ' WIB' : ''));
+      var ty = cpTypeOf(c), m = L.marker([c.lat, c.lon], { icon: wpIcon(c), zIndexOffset: 200 });
+      var km = cpKm(c);
+      m.bindTooltip(ty.icon + ' ' + c.name + (km !== null && km !== undefined ? ' · km ' + (km / 1000).toFixed(1) : '') + (isTiming(c) ? '' : ' · ' + ty.label) + (c.cutoff ? ' · batas ' + fmtClock(c.cutoff) + ' WIB' : ''));
       cpLayer.addLayer(m);
     });
     renderCps();
@@ -1152,9 +1192,9 @@
         (r.prog.along / 1000).toFixed(2) + ' dari ' + (r.prog.total / 1000).toFixed(2) + ' km');
     }
     d.appendChild(kv);
-    if (cpList.length) {
+    if (cpList.some(isTiming)) {
       d.appendChild(el('h4', null, 'Checkpoint (waktu lewat, WIB)'));
-      cpList.forEach(function (c) {
+      cpList.filter(isTiming).forEach(function (c) {
         var tm = r.cp && r.cp[c.id], late = cpLate(r, c);
         var row = el('div', 'cprow' + (late ? ' late' : ''));
         row.appendChild(el('span', 'cpn', c.name));
@@ -1206,6 +1246,11 @@
     return h ? h + 'j ' + z2(m % 60) + 'm' : m + 'm';
   }
   function fmtSplit(ms) { return ms >= 3600000 ? fmtHM(ms) : Math.floor(ms / 60000) + 'm ' + z2(Math.round((ms % 60000) / 1000)) + 's'; }
+  function fmtPaceSec(sec) { // detik per km -> "m:ss /km" (tanpa batas atas 60 mnt seperti fmtSec; untuk jalur ultra/jalan kaki)
+    if (!(sec >= 60) || !isFinite(sec)) return '-';
+    var m = Math.floor(sec / 60), r = Math.round(sec % 60); if (r === 60) { m++; r = 0; }
+    return m + ':' + z2(r) + ' /km';
+  }
   function ordID(n) { return 'ke-' + n; }
   function sameEventRunners(r) { return runners.filter(function (q) { return (q.eventId || null) === (r.eventId || null); }); }
   function curT() { return viewing && replayT !== null ? replayT : null; } // waktu putar ulang aktif (null = live / arsip tanpa putar ulang)
@@ -1223,8 +1268,8 @@
     if (c._kmKey !== key) { c._kmKey = key; var pr = progressOn(rt, c.lat, c.lon); c._km = pr.off <= ROUTE_OFF ? pr.along : null; }
     return c._km;
   }
-  function cpStations() { // checkpoint berurutan menurut jarak rute (tanpa rute: urutan daftar)
-    var list = cpList.map(function (c, i) { return { c: c, km: cpKm(c), i: i }; });
+  function cpStations(all) { // titik berurutan menurut jarak rute (tanpa rute: urutan daftar); default hanya checkpoint waktu, all=true termasuk waypoint
+    var list = cpList.filter(function (c) { return all || isTiming(c); }).map(function (c, i) { return { c: c, km: cpKm(c), i: i }; });
     if (list.some(function (x) { return x.km !== null; })) list.sort(function (a, b) { return ((a.km === null ? 1e12 : a.km) - (b.km === null ? 1e12 : b.km)) || (a.i - b.i); });
     return list;
   }
@@ -1372,11 +1417,12 @@
     s.appendChild(svg('path', { d: d + 'L' + X(pts[pts.length - 1][0]).toFixed(1) + ',' + (T + ph) + 'L' + X(pts[0][0]).toFixed(1) + ',' + (T + ph) + 'Z', 'class': 'area' }));
     s.appendChild(svg('path', { d: d, 'class': 'ln' }));
     function elevAt(km) { for (var j = 1; j < pts.length; j++) if (pts[j][0] >= km) { var a = pts[j - 1], b = pts[j], t = b[0] > a[0] ? (km - a[0]) / (b[0] - a[0]) : 0; return a[1] + t * (b[1] - a[1]); } return pts[pts.length - 1][1]; }
-    cpStations().forEach(function (st) {
+    cpStations(true).forEach(function (st) {
       if (st.km === null) return;
-      var x = X(st.km / 1000);
+      var x = X(st.km / 1000), ty = cpTypeOf(st.c);
       s.appendChild(svg('line', { x1: x, x2: x, y1: T - 6, y2: T + ph, 'class': 'cpl' }));
-      var pin = svg('circle', { cx: x, cy: T - 12, r: 6, 'class': 'cpp' }); var tl = svg('title', {}, st.c.name); pin.appendChild(tl); s.appendChild(pin);
+      var pin = svg('circle', { cx: x, cy: T - 12, r: 7, 'class': 'cpp' }); pin.appendChild(svg('title', {}, ty.label + ': ' + st.c.name)); s.appendChild(pin);
+      var ic = svg('text', { x: x, y: T - 8.5, 'text-anchor': 'middle', 'class': 'cpi' }, ty.icon); s.appendChild(ic);
     });
     if (along !== null && along !== undefined) {
       var km = along / 1000, rx = X(Math.min(km, totalKm)), ry = Y(elevAt(km));
@@ -1406,7 +1452,7 @@
     function cell(k, v) { var c = el('div', 'rs-cell'); c.appendChild(el('div', 'rs-ck', k)); c.appendChild(el('div', 'rs-cv', v)); grid.appendChild(c); }
     cell('Peringkat', nb.rank ? ordID(nb.rank) + ' dari ' + nb.n : '-');
     cell('Jarak', s.km.toFixed(2) + ' km');
-    cell('Rata-rata', avg ? avg.toFixed(1) + ' km/jam' : '-');
+    cell('Pace rata-rata', avg ? fmtPaceSec(3600 / avg) : '-');
     cell('Total naik', typeof r.elev === 'number' && s.mode !== 'replay' ? (r.elevEst ? '~' : '') + Math.round(r.elev).toLocaleString('id-ID') + ' m' : '-');
     cell('Ketinggian', s.alt === null ? '-' : (s.altEst ? '~' : '') + Math.round(s.alt).toLocaleString('id-ID') + ' m');
     cell('Sisa jarak', s.rem === null ? '-' : s.rem.toFixed(2) + ' km');
@@ -1437,7 +1483,7 @@
       row.appendChild(el('span', 'sp-p', place));
       var seg = prevT && q.t > prevT ? q.t - prevT : 0, dk = q.km !== null && prevKm !== null ? q.km - prevKm : null;
       var sp = el('span', 'sp-s'); sp.appendChild(el('b', null, seg ? fmtSplit(seg) : '-'));
-      sp.appendChild(el('small', null, seg && dk > 0 ? (dk / (seg / 3600000)).toFixed(1) + ' km/jam' : ''));
+      sp.appendChild(el('small', null, seg && dk > 0 ? fmtPaceSec(seg / 1000 / dk) : ''));
       row.appendChild(sp);
       row.appendChild(el('span', 'sp-r', start && q.t > start ? fmtHM(q.t - start) : '-'));
       prevT = q.t; prevKm = q.km !== null ? q.km : prevKm;
@@ -2107,7 +2153,7 @@
         rt.loading = true;
         api('/api/route?id=' + encodeURIComponent(rt.id)).then(function (d) {
           rt.segs = d.segs; rt.wpts = d.wpts || [];
-          drawRoute(rt); runners.forEach(function (r) { r.progKey = null; });
+          drawRoute(rt); runners.forEach(function (r) { r.progKey = null; }); try { setCps(cpList); } catch (e) { /* abaikan */ }
           if (zoomRouteId === rt.id) { zoomRouteId = null; zoomRoute(rt); }
           else if (autoFit && !runners.some(function (r) { return r.points.length; })) fitAll();
           render(); renderRoutes();
@@ -2269,47 +2315,117 @@
       return res;
     } catch (e) { toast(e.message); return null; }
   }
+  function pointAtKm(rt, km) { // koordinat pada jarak km di sepanjang rute (jarak diskalakan ke km resmi GPX, sama dengan progressOn)
+    var f = routeIndex(rt), sc = rt.km > 0 && f.total > 0 ? (rt.km * 1000) / f.total : 1, d = Math.max(0, Math.min(f.total, (km * 1000) / sc));
+    for (var i = 1; i < f.pts.length; i++) if (f.cum[i] >= d) {
+      var a = f.pts[i - 1], b = f.pts[i], span = f.cum[i] - f.cum[i - 1], t = span > 0 ? (d - f.cum[i - 1]) / span : 0;
+      return { lat: a[0] + (b[0] - a[0]) * t, lon: a[1] + (b[1] - a[1]) * t };
+    }
+    var l = f.pts[f.pts.length - 1]; return { lat: l[0], lon: l[1] };
+  }
+  function routeKmTotal(rt) { return rt.km > 0 ? rt.km : routeIndex(rt).total / 1000; }
+  var cpPreview = null;
+  function setPreview(p) {
+    if (cpPreview) { map.removeLayer(cpPreview); cpPreview = null; }
+    if (p) cpPreview = L.circleMarker([p.lat, p.lon], { radius: 11, color: '#fff', weight: 3, fillColor: '#16a34a', fillOpacity: .9, interactive: false }).addTo(map);
+  }
+  function fillPos(p, km) {
+    $('cp-lat').value = p.lat.toFixed(5); $('cp-lon').value = p.lon.toFixed(5);
+    if (km !== undefined) $('cp-km').value = km.toFixed(2).replace(/\.?0+$/, '');
+    setPreview(p);
+  }
   function renderCps() {
     var box = $('cps'); if (!box) return;
-    var edit = routesEditable();
+    var edit = routesEditable(), rt = primaryRoute();
     box.hidden = !(cpList.length || edit);
     $('cps-n').textContent = cpList.length ? '· ' + cpList.length : '';
     $('cps-admin').hidden = !edit;
-    var sig = JSON.stringify(cpList) + (edit ? 'e' : '') + (cpPick ? 'p' : '');
+    var wps = rt && rt.wpts ? rt.wpts.length : 0;
+    var sig = JSON.stringify(cpList) + (edit ? 'e' : '') + (cpPick || '') + (rt ? rt.id + ':' + wps : '');
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
-    $('cps-note').textContent = cpList.length ? 'Waktu lewat tercatat saat pelari pertama kali masuk radius 120 m dari titik.' : (edit ? 'Belum ada checkpoint. Tambahkan titik (nama + lokasi + batas waktu opsional).' : '');
+    var nTim = cpList.filter(isTiming).length;
+    $('cps-note').textContent = cpList.length ? (nTim ? 'Waktu lewat tercatat saat pelari pertama kali masuk radius 120 m dari checkpoint waktu. ' : '') + 'Waypoint (air, makan, toilet, dst.) hanya penanda di peta dan profil elevasi.' : (edit ? 'Belum ada titik. Tambahkan checkpoint waktu atau waypoint (jenis + nama + lokasi di jalur GPX).' : '');
+    $('cp-routebox').hidden = !rt; $('cp-norte').hidden = !!rt;
+    if (rt) $('cp-rtname').textContent = '· ' + (rt.name || 'rute') + ' (0–' + routeKmTotal(rt).toFixed(1) + ' km)';
+    var imp = $('cp-import'); imp.hidden = !(rt && wps); if (wps) imp.textContent = 'Impor ' + wps + ' waypoint dari GPX';
     var lst = $('cps-list'); lst.textContent = '';
-    cpList.forEach(function (c) {
-      var row = el('div', 'cprow');
-      row.appendChild(el('span', 'cpn', '🚩 ' + c.name));
-      row.appendChild(el('span', 'cpb', c.cutoff ? 'batas ' + fmtClock(c.cutoff) + ' WIB' : 'tanpa batas'));
+    var order = cpList.slice().sort(function (a, b) { var ka = cpKm(a), kb = cpKm(b); return (ka === null || ka === undefined ? 1e12 : ka) - (kb === null || kb === undefined ? 1e12 : kb); });
+    order.forEach(function (c) {
+      var ty = cpTypeOf(c), km = cpKm(c), row = el('div', 'cprow');
+      var nm = el('span', 'cpn', ty.icon + ' ' + c.name);
+      if (km !== null && km !== undefined) nm.appendChild(el('small', null, ' km ' + (km / 1000).toFixed(1)));
+      row.appendChild(nm);
+      row.appendChild(el('span', 'cpb', isTiming(c) ? (c.cutoff ? 'batas ' + fmtClock(c.cutoff) + ' WIB' : 'waktu · tanpa batas') : ty.label));
       if (edit) {
-        var x = el('button', 'cpx', '✕'); x.type = 'button'; x.title = 'Hapus checkpoint';
-        x.addEventListener('click', function () { if (confirm('Hapus checkpoint "' + c.name + '"?')) saveCps(cpList.filter(function (q) { return q.id !== c.id; })); });
+        var x = el('button', 'cpx', '✕'); x.type = 'button'; x.title = 'Hapus titik';
+        x.addEventListener('click', function () { if (confirm('Hapus "' + c.name + '"?')) saveCps(cpList.filter(function (q) { return q.id !== c.id; })); });
         row.appendChild(x);
       } else row.appendChild(el('span'));
       lst.appendChild(row);
     });
-    $('cp-pick').classList.toggle('primary', cpPick);
+    $('cp-pick').classList.toggle('primary', cpPick === 'free'); $('cp-pickr').classList.toggle('primary', cpPick === 'route');
   }
   async function saveCps(items) {
+    items = items.map(function (c) { return { id: c.id, name: c.name, lat: c.lat, lon: c.lon, cutoff: c.cutoff || 0, type: c.type || 'cp', timing: c.timing !== false }; }); // tanpa field cache klien
     var res = await adminOp({ op: 'setCheckpoints', items: items });
     if (res && res.ok) { liveEventId = null; try { pollLive(); } catch (e) { /* menyusul */ } }
+    return res;
   }
-  $('cp-pick').addEventListener('click', function () { cpPick = !cpPick; if (cpPick) toast('Klik titik di peta untuk mengisi lokasi'); $('cps').dataset.sig = ''; renderCps(); });
+  (function () { // isian jenis titik + info padanan simbol Garmin / COROS
+    var sel = $('cp-type');
+    CP_TYPES.forEach(function (t) { var o = el('option', null, t.icon + ' ' + t.label); o.value = t.id; sel.appendChild(o); });
+    function info() {
+      var t = CP_TYPES.filter(function (q) { return q.id === sel.value; })[0] || CP_TYPES[0];
+      $('cp-typeinfo').textContent = t.timing ? 'Titik timing: waktu lewat tiap pelari dicatat dan tampil di Splits.' : 'Garmin: ' + t.garmin + ' · COROS: ' + t.coros;
+      $('cp-timing').checked = !!t.timing; $('cp-cutwrap').hidden = !t.timing;
+    }
+    sel.addEventListener('change', info); info();
+    $('cp-timing').addEventListener('change', function () { $('cp-cutwrap').hidden = !this.checked; });
+  })();
+  $('cp-pick').addEventListener('click', function () { cpPick = cpPick === 'free' ? false : 'free'; if (cpPick) toast('Klik titik di peta untuk mengisi lokasi'); $('cps').dataset.sig = ''; renderCps(); });
+  $('cp-pickr').addEventListener('click', function () { cpPick = cpPick === 'route' ? false : 'route'; if (cpPick) toast('Klik di dekat jalur GPX: titik akan menempel ke jalur'); $('cps').dataset.sig = ''; renderCps(); });
+  function kmGo() {
+    var rt = primaryRoute(); if (!rt) { toast('Belum ada rute GPX'); return; }
+    var km = parseFloat(String($('cp-km').value).replace(',', '.')), tot = routeKmTotal(rt);
+    if (!isFinite(km) || km < 0 || km > tot + 0.001) { toast('Isi kilometer 0 sampai ' + tot.toFixed(1)); return; }
+    fillPos(pointAtKm(rt, km), km);
+  }
+  $('cp-km-go').addEventListener('click', kmGo);
+  $('cp-km').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); kmGo(); } });
   map.on('click', function (e) {
     if (!cpPick) return;
-    cpPick = false; $('cp-lat').value = e.latlng.lat.toFixed(5); $('cp-lon').value = e.latlng.lng.toFixed(5);
+    var mode = cpPick; cpPick = false;
+    if (mode === 'route') {
+      var rt = primaryRoute();
+      if (!rt) { toast('Belum ada rute GPX'); }
+      else {
+        var pr = progressOn(rt, e.latlng.lat, e.latlng.lng);
+        if (pr.off > 400) toast('Terlalu jauh dari jalur GPX (' + Math.round(pr.off) + ' m). Klik lebih dekat.');
+        else fillPos(pointAtKm(rt, pr.along / 1000), pr.along / 1000);
+      }
+    } else { $('cp-lat').value = e.latlng.lat.toFixed(5); $('cp-lon').value = e.latlng.lng.toFixed(5); $('cp-km').value = ''; setPreview({ lat: e.latlng.lat, lon: e.latlng.lng }); }
     $('cps').dataset.sig = ''; renderCps();
   });
-  $('cp-add').addEventListener('click', function () {
+  $('cp-add').addEventListener('click', async function () {
     var lat = parseFloat($('cp-lat').value), lon = parseFloat($('cp-lon').value);
-    if (!isFinite(lat) || !isFinite(lon)) { toast('Isi lokasi (Lat/Lon atau klik di peta)'); return; }
-    var cut = $('cp-cut').value;
-    var item = { name: $('cp-name').value.trim() || ('CP ' + (cpList.length + 1)), lat: lat, lon: lon, cutoff: cut ? wibInputMs(cut) : 0 };
-    saveCps(cpList.concat([item]));
-    $('cp-name').value = ''; $('cp-lat').value = ''; $('cp-lon').value = ''; $('cp-cut').value = '';
+    if (!isFinite(lat) || !isFinite(lon)) { toast('Isi lokasi: kilometer di jalur, klik di jalur/peta, atau Lat/Lon'); return; }
+    var ty = $('cp-type').value, timing = $('cp-timing').checked, cut = $('cp-cut').value;
+    var tdef = CP_TYPES.filter(function (q) { return q.id === ty; })[0] || CP_TYPES[0];
+    var item = { name: $('cp-name').value.trim() || (tdef.label + ' ' + (cpList.length + 1)), lat: lat, lon: lon, type: ty, timing: timing, cutoff: timing && cut ? wibInputMs(cut) : 0 };
+    var res = await saveCps(cpList.concat([item]));
+    if (res && res.ok) { $('cp-name').value = ''; $('cp-lat').value = ''; $('cp-lon').value = ''; $('cp-km').value = ''; $('cp-cut').value = ''; setPreview(null); }
+  });
+  $('cp-import').addEventListener('click', async function () { // waypoint di berkas GPX -> titik (jenis ditebak dari simbol/nama), tidak mencatat waktu
+    var rt = primaryRoute(); if (!rt || !rt.wpts || !rt.wpts.length) return;
+    var add = [];
+    rt.wpts.forEach(function (w) {
+      if (cpList.concat(add).some(function (c) { return hav(c, w) < 30; })) return;
+      add.push({ name: (w.name || '').trim() || 'Waypoint ' + (cpList.length + add.length + 1), lat: w.lat, lon: w.lon, type: guessType(w.sym, w.name), timing: false, cutoff: 0 });
+    });
+    if (!add.length) { toast('Semua waypoint GPX sudah ada'); return; }
+    var res = await saveCps(cpList.concat(add));
+    if (res && res.ok) toast(add.length + ' waypoint diimpor (jenis ditebak dari simbol/nama; cek daftar)');
   });
   var bulkCountEl = null;
   function bulkCount() { if (bulkCountEl) bulkCountEl.textContent = Object.keys(bulk.sel).length + ' dipilih'; }
@@ -2936,7 +3052,7 @@
   $('exp-csv').addEventListener('click', function () {
     var rows = ranked(), q = function (v) { return '"' + String(v === undefined || v === null ? '' : v).replace(/"/g, '""') + '"'; };
     var head = ['Peringkat', 'Nama', 'Status', 'Jarak (km)', 'Mulai (WIB)', 'Titik terakhir (WIB)', 'Durasi', 'Pace rata-rata (/km)'];
-    cpList.forEach(function (c) { head.push('Lewat ' + c.name + ' (WIB)'); });
+    cpList.filter(isTiming).forEach(function (c) { head.push('Lewat ' + c.name + ' (WIB)'); });
     head.push('Event');
     var lines = [head.map(q).join(',')];
     rows.forEach(function (r, i) {
@@ -2945,7 +3061,7 @@
       var dur = f && l ? l - f : 0, km = r.km || 0;
       var pace = r.pace && r.pace.avg ? r.pace.avg : (km > 0.1 && dur ? dur / 1000 / km : 0);
       var cols = [i + 1, r.name, r.status === 'ended' ? 'selesai' : r.status, km.toFixed(2), f ? fmtTime(f) : '', l ? fmtTime(l) : '', dur ? fmtHMS(dur) : '', pace ? fmtSec(pace) : ''];
-      cpList.forEach(function (c) { cols.push(r.cp && r.cp[c.id] ? fmtClock(r.cp[c.id], true) : ''); });
+      cpList.filter(isTiming).forEach(function (c) { cols.push(r.cp && r.cp[c.id] ? fmtClock(r.cp[c.id], true) : ''); });
       cols.push(shareEventName());
       lines.push(cols.map(q).join(','));
     });
@@ -3016,8 +3132,8 @@
     var wpts = [], wels = doc.getElementsByTagName('wpt');
     for (i = 0; i < wels.length && wpts.length < 200; i++) {
       var la = parseFloat(wels[i].getAttribute('lat')), lo = parseFloat(wels[i].getAttribute('lon'));
-      var wn = wels[i].getElementsByTagName('name')[0];
-      if (isFinite(la) && isFinite(lo)) wpts.push({ lat: la, lon: lo, name: wn ? wn.textContent.trim() : '' });
+      var wn = wels[i].getElementsByTagName('name')[0], wsy = wels[i].getElementsByTagName('sym')[0] || wels[i].getElementsByTagName('type')[0];
+      if (isFinite(la) && isFinite(lo)) wpts.push({ lat: la, lon: lo, name: wn ? wn.textContent.trim() : '', sym: wsy ? wsy.textContent.trim().slice(0, 40) : '' });
     }
     return { name: name, km: km / 1000, segs: segs, wpts: wpts, color: randomColor() };
   }
