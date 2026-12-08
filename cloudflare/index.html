@@ -6,7 +6,7 @@
 <title>Live Track</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Special+Elite&display=swap">
 <meta name="theme-color" content="#1b1c1f">
 <link rel="manifest" href="/manifest.webmanifest">
 <script>if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js').catch(function () {}); });</script>
@@ -26,8 +26,9 @@
     --live:#5fd6a4; --live-soft:#1f3a31; --warn:#f2a65a; --warn-soft:#3a2f23; --bad:#ff8a90; --bad-soft:#412628;
     --shadow:0 1px 2px rgba(0,0,0,.45), 0 4px 14px rgba(0,0,0,.35);
     --r:10px; --r-sm:7px;
-    --f-body: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --f-num: "Barlow Semi Condensed", "Barlow", system-ui, sans-serif;
+    --f-body: "Special Elite", "Courier New", ui-monospace, monospace;
+    --f-num: "Special Elite", "Courier New", ui-monospace, monospace;
+    --f-pix: "Press Start 2P", "Courier New", ui-monospace, monospace;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg);
@@ -481,6 +482,36 @@
   #tvcard .rs-prof { margin: 0; }
   body.tv .leaflet-tooltip.rlabel { font-size: clamp(13px, 1.1vw, 22px); }
   @media (max-width: 900px) { body.tv { --tvside: 46vw; } #tvcard { width: calc(100vw - var(--tvside) - 36px); } .tvc-g { grid-template-columns: repeat(2, 1fr); } .tv-chips { display: none; } }
+
+  /* ---- Menu pop-up di tengah peta (menggantikan panel samping): peta selalu penuh; tombol "Menu" di tengah bawah membuka/menutup ---- */
+  body:not(.tv) #app { flex-direction: column; }
+  body:not(.tv) #map { flex: 1 1 100%; min-height: 0; }
+  body:not(.tv) .sheet-grip { display: none; }
+  body:not(.tv) #side { position: fixed; left: 50%; top: calc(50% - 24px); transform: translate(-50%, -50%); width: min(580px, calc(100vw - 20px)); max-height: min(78vh, 800px); flex: none;
+    margin: 0; padding: 0 16px 22px; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 18px 64px rgba(0,0,0,.55); z-index: 1150; display: none; }
+  body.menu-open:not(.tv):not(.picking) #side { display: block; animation: menuin .16s ease-out; }
+  @keyframes menuin { from { opacity: 0; transform: translate(-50%, calc(-50% + 10px)); } to { opacity: 1; transform: translate(-50%, -50%); } }
+  @media (prefers-reduced-motion: reduce) { body.menu-open:not(.tv) #side { animation: none; } }
+  body:not(.tv) .brand { margin: 0 -16px 12px; border-radius: 18px 18px 0 0; }
+  body:not(.tv) #toggle { top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); left: 50%; right: auto; transform: translateX(-50%); min-height: 44px; padding: 8px 22px; border-radius: 999px;
+    font: 400 12px/1 var(--f-pix); white-space: nowrap; background: var(--accent); color: var(--accent-fg); border: 2px solid #fff; box-shadow: 0 6px 22px rgba(0,0,0,.5); }
+  body.menu-open:not(.tv) #toggle { background: var(--surface); color: var(--fg); border-color: var(--line); }
+  body.menu-open:not(.tv) #help-btn { display: none; }
+
+  /* ---- Font: Special Elite (teks) + Press Start 2P (judul, label, angka besar). Keduanya hanya punya satu ketebalan: tanpa tebal buatan. ---- */
+  html, body { font-synthesis: none; font-size: 14px; }
+  h1, h4, .lb-title, .rp-name, .rs-name, .rs-bigv, .tv-ev, .tv-clock, .tvc-n, .tvc-p, .tvc-v, .tv-live, .tv-chip, .tvf-h, .lb-pos, .ordhead, .rs-cv, .rp-v { font-family: var(--f-pix); font-weight: 400; letter-spacing: 0; }
+  h1 { font-size: 15px; line-height: 1.35; }
+  .tagline { font-size: 12px; }
+  .lb-title { font-size: 10px; line-height: 1.4; } .lb-mode { font-size: 12px; } .lb-pos { font-size: 14px; }
+  .rp-name { font-size: 12px; line-height: 1.5; } .rp-v { font-size: 12px; } .rp-btn, .rs-tab { font-weight: 400; }
+  .rs-name { font-size: 14px; line-height: 1.4; } .rs-bigv { font-size: 22px; } .rs-cv { font-size: 12px; line-height: 1.5; }
+  .sp-n b, .sp-s b, .sp-r, .rp-st.ok, .rp-st.info { font-weight: 400; }
+  body.tv .lb-title { font-size: clamp(11px, 1.05vw, 20px); } body.tv .lb-mode { font-size: clamp(12px, 1vw, 20px); }
+  .tv-ev { font-size: clamp(14px, 1.5vw, 30px); line-height: 1.3; } .tv-clock { font-size: clamp(16px, 1.8vw, 36px); } .tv-clock small { font-family: var(--f-body); }
+  .tv-live, .tv-chip { font-size: clamp(10px, .9vw, 18px); line-height: 1.4; } .tvf-h { font-size: clamp(10px, .9vw, 18px); }
+  .tvc-n { font-size: clamp(16px, 1.7vw, 34px); line-height: 1.3; } .tvc-p { font-size: clamp(14px, 1.5vw, 30px); } .tvc-v { font-size: clamp(13px, 1.2vw, 24px); line-height: 1.4; }
+  body.tv .lb-row { font-size: clamp(15px, 1.4vw, 32px); } body.tv .lb-pos { font-size: clamp(13px, 1.2vw, 26px); }
 </style>
 </head>
 <body>
@@ -655,7 +686,7 @@
     <section id="lb" hidden aria-label="Papan peringkat"></section>
     <div id="list"></div>
   </div>
-  <button id="toggle" type="button" title="Tampilkan hanya peta">Sembunyikan panel</button>
+  <button id="toggle" type="button" title="Buka / tutup menu" aria-expanded="false">☰ Menu</button>
   <button id="help-btn" type="button" title="Tentang aplikasi ini" aria-label="Tentang aplikasi ini">?</button>
 </div>
 
@@ -1501,7 +1532,7 @@
 
 
   // ---- Bagikan hasil lari: gambar PNG dibuat di browser (canvas); tidak ada permintaan ke server ----
-  var SH_FONT = '"Barlow Semi Condensed","Barlow",system-ui,-apple-system,"Segoe UI",sans-serif';
+  var SH_FONT = '"Special Elite","Courier New",monospace', SH_PIX = '"Press Start 2P","Courier New",monospace';
   function fmtHMS(ms) {
     var s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
     return h + ':' + (m < 10 ? '0' : '') + m + ':' + (x < 10 ? '0' : '') + x;
@@ -1537,7 +1568,7 @@
     g.arcTo(x, y + h, x, y, rad); g.arcTo(x, y, x + w, y, rad); g.closePath();
   }
   function shFit(g, text, weight, px, maxW) { // kecilkan huruf sampai muat
-    while (px > 20) { g.font = weight + ' ' + px + 'px ' + SH_FONT; if (g.measureText(text).width <= maxW) break; px -= 2; }
+    while (px > 20) { g.font = '400 ' + px + 'px ' + SH_FONT; if (g.measureText(text).width <= maxW) break; px -= 2; }
     return px;
   }
   function shareDraw(r, logo, mode, opt) {
@@ -1569,7 +1600,7 @@
     // Grafik pace per km (kiri bawah): batang lebih tinggi = lebih cepat
     var sp = r.splits || [], off = (r.splitEnd || sp.length) - sp.length;
     var gx = 60, gw = 520, gBase = 462; // sejajar dengan baris Pace rata-rata / Elev gain di kanan
-    g.textAlign = 'left'; g.fillStyle = WH2; g.font = '600 20px ' + SH_FONT; g.fillText('PACE PER KM', gx, 387);
+    g.textAlign = 'left'; g.fillStyle = WH2; g.font = '400 20px ' + SH_FONT; g.fillText('PACE PER KM', gx, 387);
     var bars = [], gr = Math.max(1, Math.ceil(sp.length / 24));
     for (var i = 0; i < sp.length; i += gr) {
       var it = sp.slice(i, i + gr).filter(function (v) { return v >= 120 && v <= 2400; });
@@ -1577,7 +1608,7 @@
     }
     var vals = bars.map(function (b) { return b.v; }).filter(function (v) { return v !== null; });
     if (!vals.length) {
-      g.textAlign = 'center'; g.fillStyle = WH2; g.font = '500 24px ' + SH_FONT; g.fillText('Belum ada km penuh', gx + gw / 2, 440);
+      g.textAlign = 'center'; g.fillStyle = WH2; g.font = '400 24px ' + SH_FONT; g.fillText('Belum ada km penuh', gx + gw / 2, 440);
     } else {
       var pm = Math.min.apply(null, vals), pM = Math.max.apply(null, vals), slot = gw / bars.length, bw = Math.min(56, slot * 0.72);
       var lblStep = Math.max(1, Math.ceil(bars.length / 12)), valOn = bw >= 34;
@@ -1586,9 +1617,9 @@
         if (b.v !== null) {
           var h = pM > pm ? 22 + 36 * (pM - b.v) / (pM - pm) : 44;
           g.fillStyle = col; shRound(g, x, gBase - h, bw, h, Math.min(6, bw / 3)); g.fill();
-          if (valOn) { g.textAlign = 'center'; g.fillStyle = WH; g.font = '600 ' + (bw >= 44 ? 20 : 17) + 'px ' + SH_FONT; g.fillText(fmtSec(b.v), x + bw / 2, gBase - h - 8); }
+          if (valOn) { g.textAlign = 'center'; g.fillStyle = WH; g.font = '400 ' + (bw >= 44 ? 20 : 17) + 'px ' + SH_FONT; g.fillText(fmtSec(b.v), x + bw / 2, gBase - h - 8); }
         }
-        if (i % lblStep === 0) { g.textAlign = 'center'; g.fillStyle = WH2; g.font = '500 18px ' + SH_FONT; g.fillText(String(b.km), x + bw / 2, gBase + 20); }
+        if (i % lblStep === 0) { g.textAlign = 'center'; g.fillStyle = WH2; g.font = '400 18px ' + SH_FONT; g.fillText(String(b.km), x + bw / 2, gBase + 20); }
       });
     }
     // Kolom kanan: logo kecil, event/tanggal, empat angka utama (2x2)
@@ -1598,7 +1629,7 @@
       var lw = 190, lh = Math.round(lw * logo.height / logo.width);
       g.drawImage(logo, cxm - lw / 2, 50, lw, lh);
     } else {
-      g.fillStyle = WH; g.font = '800 36px ' + SH_FONT; g.fillText('TEAM REMUC', cxm, 86);
+      g.fillStyle = WH; g.font = '28px ' + SH_PIX; g.fillText('TEAM REMUC', cxm, 86);
     }
     var lines = []; // teks opsional di bawah logo: nama pelari, keterangan event (nama event + tanggal)
     if (opt.name) lines.push({ t: r.name || 'Pelari', w: 700, px: 44, c: WH });
@@ -1609,7 +1640,7 @@
     }
     lines.forEach(function (ln, i) {
       var px = shFit(g, ln.t, ln.w, ln.px, 500);
-      g.textAlign = 'center'; g.fillStyle = ln.c; g.font = ln.w + ' ' + px + 'px ' + SH_FONT;
+      g.textAlign = 'center'; g.fillStyle = ln.c; g.font = '400 ' + px + 'px ' + SH_FONT;
       g.fillText(ln.t, cxm, (lines.length === 2 ? 142 : 148) + i * 32);
     });
     var cells = [
@@ -1621,14 +1652,14 @@
     g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(cxm - 200, 345, 400, 2); g.fillRect(cxm - 1, 185, 2, 300);
     cells.forEach(function (k, i) {
       var mx = cxm + (i % 2 ? 100 : -100), top = i < 2 ? 190 : 365, cwid = 190;
-      g.textAlign = 'center'; g.fillStyle = WH2; g.font = '600 20px ' + SH_FONT; g.fillText(k.label, mx, top + 22);
+      g.textAlign = 'center'; g.fillStyle = WH2; g.font = '400 20px ' + SH_FONT; g.fillText(k.label, mx, top + 22);
       var uw = 0, upx = 28;
-      if (k.unit) { g.font = '600 ' + upx + 'px ' + SH_FONT; uw = g.measureText(k.unit).width + 6; }
+      if (k.unit) { g.font = '400 ' + upx + 'px ' + SH_FONT; uw = g.measureText(k.unit).width + 6; }
       var vpx = shFit(g, k.val, 700, 66, cwid - uw);
-      g.font = '700 ' + vpx + 'px ' + SH_FONT;
+      g.font = '400 ' + vpx + 'px ' + SH_FONT;
       var vw = g.measureText(k.val).width, x0 = mx - (vw + uw) / 2;
       g.textAlign = 'left'; g.fillStyle = WH; g.fillText(k.val, x0, top + 96);
-      if (k.unit) { g.font = '600 ' + upx + 'px ' + SH_FONT; g.fillStyle = WH2; g.fillText(k.unit, x0 + vw + 6, top + 96); }
+      if (k.unit) { g.font = '400 ' + upx + 'px ' + SH_FONT; g.fillStyle = WH2; g.fillText(k.unit, x0 + vw + 6, top + 96); }
     });
     return c;
   }
@@ -1748,7 +1779,7 @@
     if (r.points.length < 2 || st.km < 0.05 || !st.dur) { toast('Belum ada cukup data lari untuk dibagikan'); return; }
     try {
       if (document.fonts && document.fonts.load) await Promise.race([
-        Promise.all([document.fonts.load('700 80px "Barlow Semi Condensed"'), document.fonts.load('600 30px "Barlow Semi Condensed"'), document.fonts.load('500 30px "Barlow Semi Condensed"')]),
+        Promise.all([document.fonts.load('30px "Special Elite"'), document.fonts.load('28px "Press Start 2P"')]),
         new Promise(function (res) { setTimeout(res, 1500); })
       ]);
     } catch (e) { /* font cadangan dipakai */ }
@@ -2324,7 +2355,7 @@
     var l = f.pts[f.pts.length - 1]; return { lat: l[0], lon: l[1] };
   }
   function routeKmTotal(rt) { return rt.km > 0 ? rt.km : routeIndex(rt).total / 1000; }
-  var cpPreview = null;
+  var cpPreview = null, lastPickAt = 0;
   function setPreview(p) {
     if (cpPreview) { map.removeLayer(cpPreview); cpPreview = null; }
     if (p) cpPreview = L.circleMarker([p.lat, p.lon], { radius: 11, color: '#fff', weight: 3, fillColor: '#16a34a', fillOpacity: .9, interactive: false }).addTo(map);
@@ -2364,6 +2395,7 @@
       } else row.appendChild(el('span'));
       lst.appendChild(row);
     });
+    document.body.classList.toggle('picking', !!cpPick); // saat memilih titik, menu disembunyikan sementara agar peta bisa diklik
     $('cp-pick').classList.toggle('primary', cpPick === 'free'); $('cp-pickr').classList.toggle('primary', cpPick === 'route');
   }
   async function saveCps(items) {
@@ -2395,7 +2427,7 @@
   $('cp-km').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); kmGo(); } });
   map.on('click', function (e) {
     if (!cpPick) return;
-    var mode = cpPick; cpPick = false;
+    var mode = cpPick; cpPick = false; lastPickAt = Date.now();
     if (mode === 'route') {
       var rt = primaryRoute();
       if (!rt) { toast('Belum ada rute GPX'); }
@@ -3155,13 +3187,17 @@
   }
 
   // ---- Panel, interval, lokasi saya ----
-  $('toggle').addEventListener('click', function () {
-    var app = $('app');
-    var only = app.classList.toggle('maponly');
-    this.textContent = only ? 'Tampilkan panel' : 'Sembunyikan panel';
-    this.title = only ? 'Tampilkan daftar pelari' : 'Tampilkan hanya peta';
-    setTimeout(function () { map.invalidateSize(); }, 50);
-  });
+  var MENUKEY = 'ltm.menu.v1';
+  function setMenu(on) {
+    document.body.classList.toggle('menu-open', !!on);
+    var tb = $('toggle'); tb.textContent = on ? '✕ Tutup' : '☰ Menu'; tb.setAttribute('aria-expanded', on ? 'true' : 'false');
+    try { localStorage.setItem(MENUKEY, on ? '1' : '0'); } catch (e) { /* abaikan */ }
+  }
+  $('toggle').addEventListener('click', function () { setMenu(!document.body.classList.contains('menu-open')); });
+  map.on('click', function () { if (!tvMode && !cpPick && Date.now() - lastPickAt > 400 && document.body.classList.contains('menu-open')) setMenu(false); }); // klik peta menutup menu (kecuali sedang memilih titik)
+  $('side').addEventListener('click', function (e) { if (!tvMode && e.target.closest && e.target.closest('.lb-row')) setMenu(false); }); // pilih pelari di papan peringkat: lihat petanya
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !tvMode && document.body.classList.contains('menu-open') && (!sheet.root || sheet.root.hidden)) setMenu(false); });
+  try { if (!tvMode && (ON_ADMIN_PATH || localStorage.getItem(MENUKEY) === '1')) setMenu(true); } catch (e) { /* abaikan */ }
   $('coros-fast').addEventListener('change', function () { adminOp({ op: 'setSettings', corosFast: this.checked }); });
   $('gpx-use').addEventListener('change', function () { adminOp({ op: 'setSettings', useGpx: this.checked }); });
   $('interval').addEventListener('change', function () { adminOp({ op: 'setSettings', interval: +$('interval').value }); });
