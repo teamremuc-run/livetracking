@@ -357,6 +357,7 @@ function autoColor(n) {
 function cleanName(n, fallback) { return String(n || '').trim().slice(0, 60) || fallback; }
 function validRunnerUrl(u) {
   u = String(u || '').trim();
+  if (u.slice(0, 4) === 'sim:') return u; // simulasi: tidak perlu link asli
   if (u.length > 600 || !hostAllowed(u) || !detect(u)) return null;
   if (detect(u) === 'garmin' && !/\/session\/[\w.-]+\/token\/[\w.-]+/.test(u)) return null;
   // COROS: link pendek (s./live./t.coros.com/<kode>, dialihkan COROS ke bentuk panjang) atau bentuk panjangnya
@@ -721,6 +722,7 @@ export class Store {
     const verify = x.zero >= 8; // begin tidak memberi titik baru 8 kali berturut-turut: uji dengan unduhan penuh
     const begin = (!x.noBegin && !verify && x.lastT && x.begin) ? x.begin : '';
     if (x.src === 'coros') return this.pollCoros(eid, run, x, ctx, now);
+    if (run.sim) return this.pollSim(eid, run, x, ctx, now);
     const label = x.src === 'garmin' ? 'Garmin' : 'COROS';
     let res, text;
     try { res = await upstream(run.url, begin, ctx); text = await res.text(); }
@@ -818,6 +820,32 @@ export class Store {
     if (x.count) { x.status = 'live'; x.message = ''; if (!/belum dikenali/.test(x.note || '')) x.note = x.note || ''; else if (fresh.length) x.note = ''; }
     else if (x.note && /belum dikenali/.test(x.note)) { x.status = 'unsupported'; x.message = 'Format data COROS belum dikenali (admin: buka /api/debug?url=…).'; }
     else { x.status = 'waiting'; x.message = 'Belum ada titik GPS'; }
+    if (x.tail.length >= FLUSH_AT) await this.flush(eid, run.id, x);
+  }
+
+  // Simulasi: buat titik palsu sepanjang rute lingkaran (loop) yang sama untuk semua pelari sim.
+  // Setiap pelari sim punya lane sendiri (berdasarkan id) sehingga berjalan di jalur yang berbeda pada lingkaran yang sama.
+  // Konfigurasi: run.simDist (jarak loop km), run.simLat/simLon (pusat rute). Default pusat (0,0) jika tidak ada.
+  async pollSim(eid, run, x, ctx, now) {
+    const s = this.s;
+    x.fetchedAt = now;
+    x.src = 'sim';
+    const sim = run.sim || {};
+    const lat0 = sim.lat != null ? +sim.lat : 0;
+    const lon0 = sim.lon != null ? +sim.lon : 0;
+    const distKm = sim.distKm != null ? +sim.distKm : 5;
+    const lane = sim.lane != null ? +sim.lane : (run.id.charCodeAt(0) % 4);
+    const radiusDeg = distKm / 111; // derajat per km (perkiraan di ekator)
+    const laneOffset = (lane - 1.5) * 0.003; // sebarkan lintasan antar pelari
+    const phase = ((x.count || 0) * 0.2) % (Math.PI * 2); // gerak melingkar
+    const lat = lat0 + Math.sin(phase) * radiusDeg + Math.sin(phase * 0.7) * 0.001 + laneOffset;
+    const lon = lon0 + Math.cos(phase) * radiusDeg + Math.cos(phase * 0.5) * 0.001;
+    const d = x.last ? hav(x.last[1], x.last[2], lat, lon) : 0;
+    const p = { t: now, lat, lon, alt: 100 + Math.floor(Math.sin(phase) * 50), hr: 140 + Math.floor(Math.sin(phase) * 20), speed: d > 0 ? 3 + Math.sin(phase) : 3, dist: (x.pd || 0) + d };
+    addPoint(x, p);
+    { const cl = ctx && ctx.cps && ctx.cps[eid]; if (cl && cl.length) for (const q of [p]) markCp(x, cl, q.t, q.lat, q.lon); }
+    x.count++;
+    x.status = 'live'; x.message = '';
     if (x.tail.length >= FLUSH_AT) await this.flush(eid, run.id, x);
   }
 
@@ -1087,8 +1115,7 @@ export class Store {
       for (const r of runners.filter((q) => q.eventId === ev.id)) {
         const x = live.runners[r.id] || (live.runners[r.id] = newRs());
         if (x.status === 'ended' || x.nextAt > now) continue;
-        if (r.sim) continue;
-        if (gateMs && detect(r.url) !== 'coros' && now - x.fetchedAt < gateMs) continue; // mode COROS cepat: Garmin tetap di interval umum
+        if (gateMs && !r.sim && detect(r.url) !== 'coros' && now - x.fetchedAt < gateMs) continue; // mode COROS cepat: Garmin tetap di interval umum; sim tidak digate
         cand.push([ev, r, x]);
       }
     }
@@ -1699,7 +1726,7 @@ export class Store {
           if (!url) { bad_++; continue; }
           if (runners.some((r) => r.url === url)) { dup++; continue; }
           if (inEv(eid) >= 100) { bad_++; continue; }
-          runners.push({ id: (it && it.id && /^[\w-]{1,20}$/.test(String(it.id))) ? String(it.id) : newId(), name: cleanName(it.name, 'Pelari ' + (inEv(eid) + 1)), url, color: OKCOLOR.test(it.color) ? it.color : '#e6194b', eventId: eid });
+          runners.push({ id: (it && it.id && /^[\w-]{1,20}$/.test(String(it.id))) ? String(it.id) : newId(), name: cleanName(it.name, 'Pelari ' + (inEv(eid) + 1)), url, color: OKCOLOR.test(it.color) ? it.color : '#e6194b', eventId: eid, sim: !!it.sim, simDist: it && it.simDist != null ? +it.simDist : null, simLane: it && it.simLane != null ? +it.simLane : null, simLat: it && it.simLat != null ? +it.simLat : null, simLon: it && it.simLon != null ? +it.simLon : null });
           added++;
         }
         await s.put('runners', runners);
