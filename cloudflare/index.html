@@ -537,11 +537,13 @@
   #auto-wrap label { flex-direction: row; align-items: center; flex-wrap: nowrap; }
   #auto-wrap select { flex: 1 1 0; width: auto; }
   /* Ukuran menu bisa diatur: tarik pegangan di pojok (dobel klik = kembali ke ukuran awal) */
-  #side-rs { position: sticky; bottom: 0; display: none; width: 26px; height: 26px; margin: -26px 0 0 auto; cursor: nwse-resize; touch-action: none; z-index: 3;
-    background: linear-gradient(135deg, transparent 0 48%, var(--muted) 48% 54%, transparent 54% 66%, var(--muted) 66% 72%, transparent 72% 84%, var(--muted) 84% 90%, transparent 90%); opacity: .75; border-radius: 0 0 var(--r) 0; }
-  #side-rs:hover, #side-rs.on { opacity: 1; }
-  body.menu-open:not(.tv) #side-rs { display: block; }
-  body.dock:not(.tv) #side-rs { bottom: auto; top: 0; margin: 0 0 -26px auto; cursor: nesw-resize; transform: scaleY(-1); }
+  #side-rs { position: fixed; left: 0; top: 0; display: none; width: 34px; height: 34px; cursor: nwse-resize; touch-action: none; z-index: 1160; border-radius: 50%; background: transparent; }
+  #side-rs::after { content: ""; position: absolute; right: 8px; bottom: 8px; width: 16px; height: 16px; border-radius: 0 0 12px 0; border-right: 3px solid var(--muted); border-bottom: 3px solid var(--muted); opacity: .8; transition: opacity .15s, transform .15s; }
+  #side-rs:hover::after, #side-rs.on::after { opacity: 1; border-color: var(--accent); transform: scale(1.15); }
+  body.menu-open:not(.tv):not(.picking) #side-rs { display: block; }
+  body.dock:not(.tv) #side-rs { cursor: nesw-resize; }
+  body.dock:not(.tv) #side-rs::after { bottom: auto; top: 8px; border-bottom: 0; border-top: 3px solid var(--muted); border-radius: 0 12px 0 0; }
+  body.dock:not(.tv) #side-rs:hover::after, body.dock:not(.tv) #side-rs.on::after { border-top-color: var(--accent); }
   body.sized-w:not(.tv) #side { width: var(--mw); }
   body.sized-h:not(.tv) #side { height: var(--mh); max-height: var(--mh); }
   body.resizing { user-select: none; }
@@ -3245,7 +3247,13 @@
   // ---- Ukuran menu pop-up diatur pengguna (tarik pegangan pojok), disimpan per tata letak ----
   (function () {
     var KEY = 'ltm.menusize.v1', rs = document.createElement('div'), side = $('side'), sizes = {};
-    rs.id = 'side-rs'; rs.title = 'Tarik untuk mengubah ukuran menu (dobel klik: ukuran awal)'; rs.setAttribute('aria-hidden', 'true'); side.appendChild(rs);
+    rs.id = 'side-rs'; rs.title = 'Tarik untuk mengubah ukuran menu (dobel klik: ukuran awal)'; rs.setAttribute('aria-hidden', 'true'); document.body.appendChild(rs);
+    function place() { // pegangan menempel tepat di pojok kanan-bawah menu (kanan-atas saat menu di bawah)
+      if (!document.body.classList.contains('menu-open')) return;
+      var q = side.getBoundingClientRect(), dk = document.body.classList.contains('dock');
+      rs.style.transform = 'translate(' + Math.round(q.right - 28) + 'px,' + Math.round((dk ? q.top - 6 : q.bottom - 28)) + 'px)';
+    }
+    (function loop() { place(); requestAnimationFrame(loop); })();
     try { sizes = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { sizes = {}; }
     function lay() { var b = document.body; return b.classList.contains('dock') ? 'dock' : (window.innerWidth >= 820 ? 'desk' : 'mob'); }
     function clamp(w, h) { return { w: w ? Math.max(280, Math.min(w, window.innerWidth - 20)) : 0, h: h ? Math.max(180, Math.min(h, window.innerHeight - 90)) : 0 }; }
