@@ -677,15 +677,15 @@
         </select>
       </label>
       <button id="pause" type="button">Jeda</button>
-      <button id="sim-btn" type="button" class="primary" style="margin-left:6px">Simulasi</button>
+      <button id="sim-btn" type="button" class="primary" style="margin-left:6px" hidden>Simulasi</button>
     </div>
-    <div id="sim-wrap" class="row" style="margin-top:6px;gap:6px">
+    <div id="sim-wrap" class="row" style="margin-top:6px;gap:6px" hidden>
       <label>Jumlah pelari uji coba<input id="sim-n" type="number" min="1" max="50" value="5"></label>
       <button id="sim-go" type="button" class="primary">Buat pelari simulasi</button>
       <button id="sim-stop" type="button">Hapus simulasi</button>
       <span id="sim-info" class="stats"></span>
     </div>
-    <div id="stale-wrap" class="row" style="margin-top:6px;color:var(--bad);font-size:12.5px"></div>
+    <div id="stale-wrap" class="row" style="margin-top:6px;color:var(--bad);font-size:12.5px" hidden></div>
     <details id="gpx">
       <summary>Rute GPX</summary>
       <div id="gpx-admin" class="row" hidden>
@@ -2615,6 +2615,7 @@
     $('interval-wrap').hidden = !isAdmin; $('cfast-wrap').hidden = !isAdmin;
     $('pause').hidden = !isAdmin;
     $('gpx').hidden = !isAdmin;
+    $('sim-btn').hidden = !isAdmin; $('sim-wrap').hidden = !isAdmin; $('stale-wrap').hidden = !isAdmin;
     if (!isAdmin && paused) { paused = false; $('pause').textContent = 'Jeda'; }
   }
 
