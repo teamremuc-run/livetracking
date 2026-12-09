@@ -556,6 +556,24 @@
   .pin.fav { box-shadow: 0 0 0 3px #f5b301, 0 1px 5px rgba(0,0,0,.5); }
   .lb-row.isfav:not(.follow) .lb-name::before { content: "★ "; color: #f5b301; }
   body.tv #findbar, body.solo #findbar { display: none; }
+  .admbar { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
+  .admbar button { flex: 1 1 auto; }
+  #set-badge:not(:empty) { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 12px; }
+  dialog.mdlg { background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 16px; padding: 0; width: min(520px, calc(100% - 24px)); max-height: min(88vh, 780px); box-shadow: 0 18px 50px rgba(0,0,0,.6); overflow: hidden; }
+  dialog.mdlg.wide { width: min(640px, calc(100% - 24px)); }
+  dialog.mdlg[open] { display: flex; flex-direction: column; }
+  dialog.mdlg::backdrop { background: rgba(0,0,0,.62); }
+  dialog.mdlg .mhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex: none; }
+  dialog.mdlg .mhead h2 { margin: 0; font: 700 17px/1.25 var(--f-num); }
+  dialog.mdlg .mclose { min-height: 36px; min-width: 36px; padding: 4px 10px; }
+  dialog.mdlg .mtabs { display: flex; gap: 2px; padding: 6px 12px 0; overflow-x: auto; border-bottom: 1px solid var(--line); flex: none; }
+  dialog.mdlg .mtabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; min-height: 38px; padding: 6px 10px; white-space: nowrap; cursor: pointer; color: var(--muted); }
+  dialog.mdlg .mtabs button.on { border-bottom-color: var(--accent); color: var(--fg); font-weight: 600; }
+  dialog.mdlg .mbody { padding: 12px 16px 16px; overflow: auto; flex: 1 1 auto; min-height: 0; }
+  dialog.mdlg .spanel[hidden] { display: none; }
+  .setsec h3 { margin: 0 0 8px; font: 700 15px/1.3 var(--f-num); }
+  #io textarea { width: 100%; box-sizing: border-box; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; margin-bottom: 8px; resize: vertical; }
+  @media (max-width: 819px) { dialog.mdlg, dialog.mdlg.wide { margin: auto 0 0; width: 100%; max-width: none; max-height: 90vh; border-radius: 16px 16px 0 0; border-bottom: 0; } }
 </style>
 </head>
 <body>
@@ -588,7 +606,14 @@
     </form>
     <div id="eventbox">
       <div class="evline" id="evline"></div>
-      <details id="ev-new" hidden><summary>＋ Buat event</summary>
+      <div id="admbar" class="admbar" hidden>
+        <button id="ev-new" type="button" class="primary" hidden>＋ Buat event</button>
+        <button id="ev-edit-box" type="button" hidden>✎ Edit event</button>
+        <button id="set-open" type="button">⚙ Pengaturan<span id="set-badge"></span></button>
+      </div>
+      <dialog id="ev-new-dlg" class="mdlg" aria-labelledby="ev-new-t">
+      <div class="mhead"><h2 id="ev-new-t">Buat event</h2><button type="button" class="mclose" data-dclose aria-label="Tutup">✕</button></div>
+      <div class="mbody">
       <div class="seg" id="ev-mode"><button type="button" data-m="single" class="on">Satu event</button><button type="button" data-m="multi">Beberapa kategori</button></div>
       <form id="event-start">
         <label class="evt">Nama event<input id="ev-name" placeholder="mis. Jakarta 30 Jam" maxlength="60" autocomplete="off"></label>
@@ -617,15 +642,19 @@
         </details>
         <div class="evt err" id="grp-err" hidden></div>
         <button class="primary" type="submit">Buat semua kategori</button>
-      </form></details>
-      <details id="ev-edit-box" hidden><summary>Edit event ini</summary>
+      </form>
+      </div></dialog>
+      <dialog id="ev-edit-dlg" class="mdlg" aria-labelledby="ev-edit-t">
+      <div class="mhead"><h2 id="ev-edit-t">Edit event ini</h2><button type="button" class="mclose" data-dclose aria-label="Tutup">✕</button></div>
+      <div class="mbody">
       <form id="event-edit">
         <label class="evt">Nama event<input id="ee-name" maxlength="60" autocomplete="off" required></label>
         <label class="evt" id="ee-start-wrap">Mulai (WIB)<input id="ee-start-at" type="datetime-local"></label>
         <label class="evt">Selesai otomatis, WIB (kosongkan = manual)<input id="ee-end-at" type="datetime-local"></label>
         <label class="evt" title="Tambah rute GPX ke event ini. Mengunggah GPX hanya bisa di sini atau saat membuat event.">Tambah rute GPX (opsional)<input id="ee-gpx" type="file" accept=".gpx,.xml,application/gpx+xml,text/xml" multiple></label>
         <button class="primary" id="ee-go" type="submit">Simpan perubahan</button>
-      </form></details>
+      </form>
+      </div></dialog>
       <div class="row" style="margin:0">
         <label id="ev-sel-wrap" hidden>Event live
           <select id="ev-sel" title="Pilih event yang ditampilkan"></select>
@@ -660,6 +689,18 @@
         </div>
       </div>
     </div>
+    <div id="stale-wrap" class="row" style="margin-top:6px;color:var(--bad);font-size:12.5px" hidden></div>
+    <dialog id="set-dlg" class="mdlg wide" aria-labelledby="set-t">
+    <div class="mhead"><h2 id="set-t">Pengaturan</h2><button type="button" class="mclose" data-dclose aria-label="Tutup">✕</button></div>
+    <div class="mtabs" role="tablist">
+      <button type="button" role="tab" data-st="umum" class="on">Umum</button>
+      <button type="button" role="tab" data-st="gpx">Rute GPX</button>
+      <button type="button" role="tab" data-st="pend">Antrean (<span id="pend-n">0</span>)</button>
+      <button type="button" role="tab" data-st="cps">Checkpoint</button>
+      <button type="button" role="tab" data-st="io">Impor / ekspor</button>
+    </div>
+    <div class="mbody">
+    <div class="spanel" data-sp="umum">
     <div class="row">
       <label id="cfast-wrap" hidden title="Pelari COROS diambil tiap 5 detik (Garmin tetap mengikuti interval umum). Penonton yang melihat pelari COROS ikut memuat data tiap 5 detik (±720 permintaan/jam per penonton; kuota gratis 100.000/hari), jadi aktifkan hanya saat event."><input type="checkbox" id="coros-fast"> COROS tiap 5 dtk</label>
       <label id="interval-wrap" hidden>Refresh (semua pengguna)
@@ -672,17 +713,20 @@
       </label>
       <button id="pause" type="button">Jeda</button>
     </div>
-    <div id="stale-wrap" class="row" style="margin-top:6px;color:var(--bad);font-size:12.5px" hidden></div>
-    <details id="gpx">
-      <summary>Rute GPX</summary>
+    </div>
+    <div class="spanel" data-sp="gpx" hidden>
+    <section id="gpx" class="setsec">
+      <h3>Rute GPX</h3>
       <div id="gpx-admin" class="row" hidden>
         <label title="Jika dimatikan, rute tidak tampil di peta dan tidak dipakai mengurutkan pelari (untuk semua pengguna)"><input type="checkbox" id="gpx-use"> Pakai rute GPX</label>
       </div>
       <div id="gpx-note" class="empty" hidden></div>
       <div id="gpx-list"></div>
-    </details>
-    <details id="pend" hidden>
-      <summary>Antrean dari email (<span id="pend-n">0</span>) <span id="mail-badge" class="stats"></span></summary>
+    </section>
+    </div>
+    <div class="spanel" data-sp="pend" hidden>
+    <section id="pend" hidden class="setsec">
+      <h3>Antrean dari email <span id="mail-badge" class="stats"></span></h3>
       <div class="stats row" style="margin-bottom:6px;align-items:center;gap:8px">
         <button id="mail-btn" type="button" title="Mode otomatis: menyala saat ada event berjalan, mati saat tidak ada. Toggle ini menimpa mode otomatis sampai event berikutnya mulai atau selesai.">Matikan script</button>
         <span id="mail-info"></span>
@@ -694,9 +738,11 @@
         <summary>Log antrean (request masuk, terima, tolak)</summary>
         <div id="qlog-list" class="stats" style="max-height:220px;overflow:auto;font-family:monospace;font-size:11px"></div>
       </details>
-    </details>
-    <details id="cps" hidden>
-      <summary>Checkpoint &amp; waypoint <span id="cps-n"></span></summary>
+    </section>
+    </div>
+    <div class="spanel" data-sp="cps" hidden>
+    <section id="cps" hidden class="setsec">
+      <h3>Checkpoint &amp; waypoint <span id="cps-n"></span></h3>
       <div id="cps-note" class="stats"></div>
       <div id="cps-list"></div>
       <div id="cps-admin" hidden>
@@ -714,9 +760,12 @@
         <div class="row"><button id="cp-add" type="button" class="primary">Tambah titik</button></div>
         <div class="row"><button id="cp-import" type="button" hidden>Impor waypoint dari GPX</button></div>
       </div>
-    </details>
-    <details id="io" hidden>
-      <summary>Impor / ekspor JSON (admin)</summary>
+    </section>
+      <div class="empty" id="cps-none" hidden>Checkpoint muncul setelah ada event berjalan dan rute GPX.</div>
+    </div>
+    <div class="spanel" data-sp="io" hidden>
+    <section id="io" hidden class="setsec">
+      <h3>Impor / ekspor JSON (admin)</h3>
       <textarea id="json" rows="7" spellcheck="false" placeholder='{"runners":[{"name":"Budi","url":"https://livetrack.garmin.com/session/.../token/..."},{"name":"Sari","url":"https://s.coros.com/..."}]}'></textarea>
       <div class="row">
         <button id="imp-text" type="button" class="primary">Impor dari teks</button>
@@ -727,7 +776,10 @@
       </div>
       <input id="file" type="file" accept=".json,application/json" hidden>
       <div id="iomsg" class="row"></div>
-    </details>
+    </section>
+    </div>
+    </div>
+    </dialog>
     <div id="findbar" class="findbar">
       <input id="q" type="search" placeholder="Cari nama pelari" autocomplete="off" aria-label="Cari pelari">
       <button id="favonly" type="button" title="Tampilkan hanya pelari favorit">★ Favorit</button>
@@ -2530,8 +2582,8 @@
     sel.addEventListener('change', info); info();
     $('cp-timing').addEventListener('change', function () { $('cp-cutwrap').hidden = !this.checked; });
   })();
-  $('cp-pick').addEventListener('click', function () { cpPick = cpPick === 'free' ? false : 'free'; if (cpPick) toast('Klik titik di peta untuk mengisi lokasi'); $('cps').dataset.sig = ''; renderCps(); });
-  $('cp-pickr').addEventListener('click', function () { cpPick = cpPick === 'route' ? false : 'route'; if (cpPick) toast('Klik di dekat jalur GPX: titik akan menempel ke jalur'); $('cps').dataset.sig = ''; renderCps(); });
+  $('cp-pick').addEventListener('click', function () { cpPick = cpPick === 'free' ? false : 'free'; if (cpPick) { toast('Klik titik di peta untuk mengisi lokasi'); reopenSet = true; closeDlg('set-dlg'); } $('cps').dataset.sig = ''; renderCps(); });
+  $('cp-pickr').addEventListener('click', function () { cpPick = cpPick === 'route' ? false : 'route'; if (cpPick) { toast('Klik di dekat jalur GPX: titik akan menempel ke jalur'); reopenSet = true; closeDlg('set-dlg'); } $('cps').dataset.sig = ''; renderCps(); });
   function kmGo() {
     var rt = primaryRoute(); if (!rt) { toast('Belum ada rute GPX'); return; }
     var km = parseFloat(String($('cp-km').value).replace(',', '.')), tot = routeKmTotal(rt);
@@ -2543,6 +2595,7 @@
   map.on('click', function (e) {
     if (!cpPick) return;
     var mode = cpPick; cpPick = false; lastPickAt = Date.now();
+    if (reopenSet) { reopenSet = false; setTimeout(function () { openSettings('cps'); }, 80); }
     if (mode === 'route') {
       var rt = primaryRoute();
       if (!rt) { toast('Belum ada rute GPX'); }
@@ -2636,6 +2689,7 @@
     $('login').hidden = !(ON_ADMIN_PATH && !isAdmin); // form login hanya terbuka di /admin atau /login
     if (ON_ADMIN_PATH && isAdmin && adminLoaded) location.replace('/');
     $('add').hidden = !isAdmin;
+    $('admbar').hidden = !isAdmin;
     $('io').hidden = !isAdmin;
     $('pend').hidden = !isAdmin;
     $('gpx-admin').hidden = !routesEditable();
@@ -2979,6 +3033,7 @@
     for (var k = 0; k < rows.length; k++) if (rows[k].files.length && res.ids && res.ids[k]) await uploadGpx(rows[k].files, res.ids[k]);
     $('grp-name').value = ''; $('grp-rows').textContent = ''; grpAddRow(); grpAddRow();
     toast(rows.length + ' kategori dibuat' + (res.scheduled ? ' (' + res.scheduled + ' terjadwal, server memulai otomatis)' : ''));
+    closeDlg('ev-new-dlg');
   });
   $('event-start').addEventListener('submit', async function (ev) {
     ev.preventDefault();
@@ -3003,8 +3058,27 @@
       if (r.scheduled) toast('Event dijadwalkan; server memulai otomatis');
       if (gfiles.length) await uploadGpx(gfiles);
       gin.value = '';
+      closeDlg('ev-new-dlg');
     }
   });
+  function openDlg(id) { var d = $(id); if (!d || d.open) return; if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', ''); }
+  function closeDlg(id) { var d = $(id); if (d && d.open) { if (typeof d.close === 'function') d.close(); else d.removeAttribute('open'); } }
+  var reopenSet = false;
+  function setTab(name) {
+    Array.prototype.forEach.call(document.querySelectorAll('#set-dlg .mtabs button'), function (b) { var on = b.getAttribute('data-st') === name; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    Array.prototype.forEach.call(document.querySelectorAll('#set-dlg .spanel'), function (p) { p.hidden = p.getAttribute('data-sp') !== name; });
+    if (name === 'cps') $('cps-none').hidden = !$('cps').hidden;
+  }
+  function openSettings(tab) { setTab(tab || 'umum'); openDlg('set-dlg'); }
+  Array.prototype.forEach.call(document.querySelectorAll('#set-dlg .mtabs button'), function (b) { b.addEventListener('click', function () { setTab(b.getAttribute('data-st')); }); });
+  Array.prototype.forEach.call(document.querySelectorAll('dialog.mdlg'), function (d) {
+    d.addEventListener('click', function (e) { if (e.target === d) d.close(); });
+    Array.prototype.forEach.call(d.querySelectorAll('[data-dclose]'), function (b) { b.addEventListener('click', function () { d.close(); }); });
+  });
+  $('set-open').addEventListener('click', function () { openSettings(); });
+  $('ev-new').addEventListener('click', function () { openDlg('ev-new-dlg'); });
+  $('ev-edit-box').addEventListener('click', function () { openDlg('ev-edit-dlg'); });
+  new MutationObserver(function () { var n = parseInt($('pend-n').textContent, 10) || 0; $('set-badge').textContent = n > 0 ? String(n) : ''; }).observe($('pend-n'), { childList: true, characterData: true, subtree: true });
   $('mail-btn').addEventListener('click', function () { adminOp({ op: 'setSettings', emailScript: !mailOn }); });
   function toLocalInput(ms) {
     if (!ms) return '';
@@ -3044,6 +3118,7 @@
       toast('Event diperbarui' + (r.started ? ' dan dimulai' : ''));
       if (gfiles.length) await uploadGpx(gfiles);
       gin.value = ''; editFor = ''; syncEditForm();
+      closeDlg('ev-edit-dlg');
     }
   });
   $('ev-end').addEventListener('click', function () {
@@ -3345,7 +3420,7 @@
   $('toggle').addEventListener('click', function () { setMenu(!document.body.classList.contains('menu-open')); });
   map.on('click', function () { if (!tvMode && !cpPick && Date.now() - lastPickAt > 400 && document.body.classList.contains('menu-open')) setMenu(false); }); // klik peta menutup menu (kecuali sedang memilih titik)
   $('side').addEventListener('click', function (e) { if (!tvMode && e.target.closest && e.target.closest('.lb-row')) setMenu(false); }); // pilih pelari di papan peringkat: lihat petanya
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !tvMode && document.body.classList.contains('menu-open') && (!sheet.root || sheet.root.hidden)) setMenu(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !tvMode && document.body.classList.contains('menu-open') && (!sheet.root || sheet.root.hidden) && !document.querySelector('dialog[open]')) setMenu(false); });
   function syncDock() { document.body.classList.toggle('dock', !tvMode && !!((follow && follow.on) || runners.some(function (r) { return r.open; }))); }
   setInterval(syncDock, 300); syncDock();
 
