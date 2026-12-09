@@ -104,3 +104,13 @@ Butuh Node.js 18 atau lebih baru. Tes memakai penyimpanan dan `fetch` tiruan, ta
 
 `server.js`, `lib.js`, `store.js`, `index.html` (di root), `render.yaml`, dan `src/` adalah versi Node/Render lama.
 Versi itu memakai endpoint Garmin yang sudah mati dan tidak dipakai lagi; semuanya aman dihapus.
+
+
+
+wrangler secret put ADMIN_PASSWORD
+wrangler secret put AUTH_SECRET
+wrangler secret put INGEST_SECRET
+
+AdminSystem123
+sP5XfwaqkLWTeQpKQOm7OZs5gjTHbHlMC3F1q9VTs4wGHpvv
+2bcfacb96c62b54a2aad297477dd8597
