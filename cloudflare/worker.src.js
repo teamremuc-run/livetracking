@@ -82,6 +82,7 @@ async function vapidAuth(vk, endpoint, subject) {
   const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, te.encode(head + '.' + body)));
   return 'vapid t=' + head + '.' + body + '.' + b64uEnc(sig) + ', k=' + vk.pub;
 }
+const FOLLOW_MAX_SUBS = 500, FOLLOW_MAX_IDS = 20, FOLLOW_TTL = 7 * 24 * 3600 * 1000, FQ_MAX = 300, FQ_PER_TICK = 8; // push penonton untuk pelari favorit
 const PUSH_OPS = ['pushKey', 'pushSubscribe', 'pushUnsubscribe', 'pushTest']; // khusus admin; tidak menaikkan versi config
 
 const ALLOWED_HOST = /(^|\.)(garmin\.com|coros\.com)$/i;
@@ -871,6 +872,53 @@ export class Store {
       if (dead.length || subs.length !== all.length) await this.s.put('pushsubs', subs.filter((x) => !dead.includes(x.endpoint)));
     } catch (e) { console.log('[push] ' + String((e && e.message) || e)); }
   }
+  async pushTo(sb, vk, subject, payload) {
+    try {
+      const r = await fetch(sb.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '3600', Urgency: 'normal', Authorization: await vapidAuth(vk, sb.endpoint, subject) },
+        body: await pushEncrypt(sb, payload),
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined,
+      });
+      if (r.status === 404 || r.status === 410) return 'dead';
+      return r.ok ? 'ok' : 'err';
+    } catch (e) { return 'err'; }
+  }
+  // Notifikasi untuk penonton yang mengikuti pelari: items = [{rid, title, body, tag}] -> antrean 'fq' (satu pekerjaan per langganan).
+  // Pengiriman dicicil per putaran (followDrain) supaya tidak menghabiskan batas subrequest kolektor.
+  async followEnqueue(items) {
+    try {
+      if (!items.length) return;
+      const now = Date.now();
+      const subs = ((await this.s.get('fsubs')) || []).filter((x) => x.exp > now);
+      if (!subs.length) return;
+      const q = (await this.s.get('fq')) || [];
+      for (const it of items) for (const sb of subs) if (sb.ids.includes(it.rid)) q.push({ e: sb.endpoint, title: it.title, body: it.body, tag: it.tag, url: '/?runner=' + it.rid });
+      if (q.length) { await this.s.put('fq', q.slice(-FQ_MAX)); this.fqEmpty = false; }
+    } catch (e) { console.log('[follow] ' + String((e && e.message) || e)); }
+  }
+  async followDrain(max) {
+    try {
+      if (this.fqEmpty === true || max <= 0) return;
+      const q = (await this.s.get('fq')) || [];
+      if (!q.length) { this.fqEmpty = true; return; }
+      const take = q.slice(0, max), rest = q.slice(max);
+      const now = Date.now();
+      const all = (await this.s.get('fsubs')) || [];
+      const vk = await this.vapidKeys();
+      const subject = (await this.s.get('pushorigin')) || 'https://example.com';
+      const dead = [];
+      await Promise.all(take.map(async (j) => {
+        const sb = all.find((x) => x.endpoint === j.e);
+        if (!sb || sb.exp <= now) return;
+        const res = await this.pushTo(sb, vk, subject, JSON.stringify({ title: String(j.title).slice(0, 80), body: String(j.body).slice(0, 160), tag: j.tag, url: j.url }));
+        if (res === 'dead') dead.push(sb.endpoint);
+      }));
+      await this.s.put('fq', rest);
+      if (!rest.length) this.fqEmpty = true;
+      if (dead.length) await this.s.put('fsubs', all.filter((x) => !dead.includes(x.endpoint)));
+    } catch (e) { console.log('[follow] ' + String((e && e.message) || e)); }
+  }
 
   // Log antrean: ke console (Workers Logs / wrangler tail) dan ke penyimpanan ('qlog', terbaru di depan) untuk panel admin.
   // kind: masuk | duplikat | terima | tolak | auto | tunda | pangkas
@@ -972,6 +1020,7 @@ export class Store {
       if (e.status === 'scheduled') next = Math.min(next, e.startAt);
       else if (e.status === 'running') { let n = now + interval * 1000; if (e.endAt && e.endAt < n) n = e.endAt; next = Math.min(next, n); }
     }
+    if (this.fqEmpty === false) next = Math.min(next, now + 3000); // antrean notifikasi penonton belum habis
     if (next === Infinity) await s.deleteAlarm(); else await s.setAlarm(Math.max(next, now + 200));
   }
 
@@ -1095,7 +1144,17 @@ export class Store {
     const due = cand.slice(0, PER_TICK);
     const ctx = { n: 0, cps: {} };
     for (const ev of running) ctx.cps[ev.id] = timingOnly(await s.get('cps:' + ev.id));
+    const before = new Map(due.map(([ev, r, x]) => [r.id, { cp: Object.assign({}, x.cp), ended: x.status === 'ended' }]));
     await pool(due.map(([ev, r, x]) => () => this.pollOne(ev.id, r, x, ctx)), POOL);
+    const fitems = [];
+    for (const [ev, r, x] of due) {
+      const b0 = before.get(r.id);
+      for (const c of (ctx.cps[ev.id] || [])) {
+        if (x.cp && x.cp[c.id] && !(b0.cp && b0.cp[c.id])) fitems.push({ rid: r.id, title: r.name + ' lewat ' + c.name, body: 'Pukul ' + new Date(x.cp[c.id] + 7 * 3600000).toISOString().slice(11, 16) + ' WIB · ' + kmOf(x).toFixed(1) + ' km · ' + ev.name, tag: 'f-' + r.id + '-' + c.id });
+      }
+      if (x.status === 'ended' && !b0.ended) fitems.push({ rid: r.id, title: r.name + ' selesai', body: kmOf(x).toFixed(1) + ' km · ' + ev.name, tag: 'f-' + r.id + '-end' });
+    }
+    await this.followEnqueue(fitems);
     for (const ev of running) {
       const live = lives[ev.id];
       try { await this.checkOff(ev, due.filter((d) => d[0].id === ev.id).map((d) => [d[1], d[2]])); } catch (e) { await s.put('lastError', 'checkOff: ' + String((e && e.message) || e)); }
@@ -1108,6 +1167,7 @@ export class Store {
       const mine = runners.filter((r) => r.eventId === ev.id);
       if (mine.length && mine.every((r) => (lives[ev.id].runners[r.id] || {}).status === 'ended')) await this.finish(ev);
     }
+    await this.followDrain(Math.min(FQ_PER_TICK, MAX_SUBREQ - ctx.n - 4));
   }
 
   // Batas waktu checkpoint (cutoff): pelari yang sudah mulai tetapi belum tercatat lewat checkpoint saat batas terlewati -> satu
@@ -1263,6 +1323,7 @@ export class Store {
     if (running.length) {
       try { await this.collectAll(running); } catch (e) { await s.put('lastError', String((e && e.message) || e) + ' @' + new Date().toISOString()); }
     }
+    if (!running.length) await this.followDrain(FQ_PER_TICK);
     for (const e of await loadEvs(s)) { // timer selesai: satu putaran terakhir sudah dijalankan
       if (e.status === 'running' && e.endAt && Date.now() >= e.endAt) await this.finish(e);
     }
@@ -1457,6 +1518,25 @@ export class Store {
         if (startNow) await this.notify('Event dimulai', ev.name + ' sedang berjalan', 'ev-start-' + ev.id);
         if (startNow) { await this.autoApprove(); await s.setAlarm(now + 500); } else await this.rearm();
         return out({ ok: true, id: ev.id, started: startNow });
+      }
+      case 'followKey': return out({ key: (await this.vapidKeys()).pub });
+      case 'followSub': {
+        const sb = b.sub || {}, k = sb.keys || {};
+        let okKey = false;
+        try { okKey = b64uDec(k.p256dh).length === 65 && b64uDec(k.auth).length >= 16; } catch (e) { okKey = false; }
+        if (!/^https:\/\//.test(String(sb.endpoint || '')) || String(sb.endpoint).length > 700 || !okKey) return bad('Langganan notifikasi tidak valid');
+        const known = new Set(runners.filter((r) => !r.chk).map((r) => r.id));
+        const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(String).filter((id) => known.has(id)))].slice(0, FOLLOW_MAX_IDS);
+        const now = Date.now();
+        const subs = ((await s.get('fsubs')) || []).filter((x) => x.endpoint !== sb.endpoint && x.exp > now);
+        if (ids.length) subs.push({ endpoint: String(sb.endpoint), p256dh: k.p256dh, auth: k.auth, ids, exp: now + FOLLOW_TTL, at: now });
+        await s.put('fsubs', subs.slice(-FOLLOW_MAX_SUBS));
+        if (b._origin && !(await s.get('pushorigin'))) await s.put('pushorigin', String(b._origin));
+        return out({ ok: true, ids });
+      }
+      case 'followOff': {
+        await s.put('fsubs', ((await s.get('fsubs')) || []).filter((x) => x.endpoint !== String(b.endpoint || '')));
+        return out({ ok: true });
       }
       case 'pushKey': return out({ key: (await this.vapidKeys()).pub });
       case 'pushSubscribe': {
@@ -1885,6 +1965,17 @@ export default {
         }
         const d = await storeCall(env, { op: 'route', id: u.searchParams.get('id') || '' });
         return d ? jsonRes(d) : fail('Rute tidak ditemukan', 404);
+      }
+      if (u.pathname === '/api/follow') {
+        if (request.method === 'GET') return jsonRes(await storeCall(env, { op: 'followKey' }));
+        if (request.method === 'POST') {
+          const raw = await request.text();
+          if (raw.length > 3000) return fail('Permintaan terlalu besar');
+          let fb = null; try { fb = JSON.parse(raw); } catch (e) { fb = null; }
+          if (!fb || typeof fb !== 'object') return fail('Body tidak valid');
+          if (fb.op === 'unsubscribe') return jsonRes(await storeCall(env, { op: 'followOff', endpoint: fb.endpoint }));
+          return jsonRes(await storeCall(env, { op: 'followSub', sub: fb.sub, ids: fb.ids, _origin: u.origin }));
+        }
       }
       if (u.pathname === '/api/admin' && request.method === 'POST') {
         if (!(await isAdmin(request, env))) return fail('Perlu login admin', 401);

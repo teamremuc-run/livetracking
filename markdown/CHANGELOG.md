@@ -124,6 +124,15 @@ Catatan keputusan arsitektur (Architectural Decision Records) dan riwayat peruba
 **Dampak:** Hanya perangkat admin yang login, expired 24 jam.  
 **Status:** Disetujui, sudah diimplementasi.
 
+### ADR-016: Push Penonton untuk Pelari Favorit
+
+**Keputusan:** Penonton menandai favorit (disimpan di browser, `ltm.fav.v1`, maks 20) dan boleh berlangganan push lewat `GET/POST /api/follow` (publik). Server menyimpan `fsubs` (maks 500, kedaluwarsa 7 hari, diperbarui klien) dan antrean `fq` (maks 300). Notifikasi dikirim saat pelari pertama kali melewati checkpoint waktu atau status menjadi `ended`; pengiriman dicicil `FQ_PER_TICK` = 8 per putaran dan dibatasi sisa subrequest agar kolektor tidak terganggu.
+**Alasan:** Keluarga pelari tidak perlu membuka peta terus-menerus; infrastruktur VAPID sudah ada.
+**Dampak:** Langganan browser dipakai bersama dengan push admin; klien memakai flag `ltm.follow.v1` dan `ltm.admpush.v1` supaya salah satunya tidak mematikan yang lain. Kunci VAPID publik dibuka lewat `/api/follow`.
+**Risiko:** Endpoint publik bisa dipakai mengisi slot langganan (FIFO, maks 500). Pencarian BIB baru bekerja bila pelari punya field `bib` (belum ada daftar peserta).
+**Status:** Disetujui, sudah diimplementasi.
+**Tanggal:** 2026-12-09
+
 ---
 
 ## 3. Hal yang Tidak Harus Diubah Tanpa Evaluasi Ulang

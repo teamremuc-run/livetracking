@@ -547,6 +547,15 @@
   body.sized-w:not(.tv) #side { width: var(--mw); }
   body.sized-h:not(.tv) #side { height: var(--mh); max-height: var(--mh); }
   body.resizing { user-select: none; }
+  .findbar { display: flex; gap: 6px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+  .findbar input { flex: 1 1 140px; min-width: 0; min-height: 38px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--fg); font: inherit; }
+  .findbar button { padding: 6px 10px; }
+  .findbar button.on { border-color: var(--accent); color: var(--accent); }
+  .favbtn { background: none; border: 0; padding: 0 6px 0 0; min-height: 0; min-width: 28px; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; vertical-align: -2px; }
+  .favbtn.on { color: #f5b301; }
+  .pin.fav { box-shadow: 0 0 0 3px #f5b301, 0 1px 5px rgba(0,0,0,.5); }
+  .lb-row.isfav:not(.follow) .lb-name::before { content: "★ "; color: #f5b301; }
+  body.tv #findbar, body.solo #findbar { display: none; }
 </style>
 </head>
 <body>
@@ -719,6 +728,11 @@
       <input id="file" type="file" accept=".json,application/json" hidden>
       <div id="iomsg" class="row"></div>
     </details>
+    <div id="findbar" class="findbar">
+      <input id="q" type="search" placeholder="Cari nama pelari" autocomplete="off" aria-label="Cari pelari">
+      <button id="favonly" type="button" title="Tampilkan hanya pelari favorit">★ Favorit</button>
+      <button id="favpush" type="button" hidden title="Terima notifikasi saat pelari favorit melewati checkpoint atau finis. Di iPhone, pasang aplikasi ke layar utama lebih dulu.">🔔 Beri tahu</button>
+    </div>
     <section id="lb" hidden aria-label="Papan peringkat"></section>
     <div id="list"></div>
   </div>
@@ -829,6 +843,21 @@
   var eventInfo = null, eventList = [], viewing = null;
   var cpList = [], cpLayer = L.layerGroup().addTo(map), cpPick = false;
   var soloId = (new URLSearchParams(location.search).get('runner') || '').slice(0, 20), soloSet = false; // ?runner=<id>: halaman satu pelari
+  var FAVKEY = 'ltm.fav.v1', FAVONLYKEY = 'ltm.favonly.v1', FOLLOWKEY = 'ltm.follow.v1', ADMPUSHKEY = 'ltm.admpush.v1', FAV_MAX = 20;
+  var favs = {}, favOnly = false, searchQ = '', followT = null;
+  try { (JSON.parse(localStorage.getItem(FAVKEY) || '[]') || []).forEach(function (id) { favs[String(id)] = 1; }); favOnly = localStorage.getItem(FAVONLYKEY) === '1'; } catch (e) { /* tanpa penyimpanan lokal */ }
+  function favIds() { return Object.keys(favs); }
+  function saveFavs() { try { localStorage.setItem(FAVKEY, JSON.stringify(favIds())); localStorage.setItem(FAVONLYKEY, favOnly ? '1' : '0'); } catch (e) { /* abaikan */ } }
+  function matchRunner(r) {
+    if (favOnly && !favs[r.id]) return false;
+    if (searchQ && ((r.name || '') + ' ' + (r.bib || '')).toLowerCase().indexOf(searchQ) < 0) return false;
+    return true;
+  }
+  function followOn() { try { return localStorage.getItem(FOLLOWKEY) === '1'; } catch (e) { return false; } }
+  function setFollowOn(v) { try { if (v) localStorage.setItem(FOLLOWKEY, '1'); else localStorage.removeItem(FOLLOWKEY); } catch (e) { /* abaikan */ } }
+  function admOn() { try { var f = localStorage.getItem(ADMPUSHKEY); return f === '1' || (f === null && !followOn()); } catch (e) { return !followOn(); } }
+  function setAdmOn(v) { try { localStorage.setItem(ADMPUSHKEY, v ? '1' : '0'); } catch (e) { /* abaikan */ } }
+  function fmtIn(ms) { var m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' mnt' : Math.floor(m / 60) + ' j ' + (m % 60) + ' mnt'; }
   var tvMode = noIdle;                                                     // ?tv=1: layar besar
   var bulk = { on: false, sel: {}, to: '' };
   try { if (soloId) document.body.classList.add('solo'); if (tvMode) document.body.classList.add('tv'); } catch (e) { /* abaikan */ }
@@ -1035,7 +1064,7 @@
 
   // ---- Penanda dan garis jejak pelari (hanya garis, tanpa titik) ----
   function makeIcon(r) {
-    var d = el('div', 'pin', (r.name || '?').trim().charAt(0).toUpperCase());
+    var d = el('div', 'pin' + (favs[r.id] ? ' fav' : ''), (r.name || '?').trim().charAt(0).toUpperCase());
     d.style.background = r.color;
     return L.divIcon({ className: '', html: d, iconSize: [26, 26], iconAnchor: [13, 13] });
   }
@@ -1916,7 +1945,7 @@
     var body = el('div', 'lb-body');
     var lead = rows[0] && rows[0].km > 0 ? rows[0].km : 0;
     rows.forEach(function (x, i) {
-      var r = x.r, row = el('div', 'lb-row' + (i === 0 && x.km > 0 ? ' p1' : '') + (follow && follow.on && follow.rid === x.r.id ? ' follow' : ''));
+      var r = x.r, row = el('div', 'lb-row' + (i === 0 && x.km > 0 ? ' p1' : '') + (follow && follow.on && follow.rid === x.r.id ? ' follow' : '') + (favs[x.r.id] ? ' isfav' : ''));
       var fill = el('span', 'lb-fill'); fill.style.background = r.color; fill.style.width = (lead && x.km ? Math.max(2, Math.round(x.km / lead * 100)) : 0) + '%';
       row.appendChild(fill);
       var pos = el('div', 'lb-pos', x.km === null ? '–' : String(i + 1));
@@ -2045,6 +2074,8 @@
       var sb0 = el('div', 'alert', 'Menampilkan satu pelari. ');
       var sa = el('a', '', 'Lihat semua pelari'); sa.href = location.pathname + (viewing ? '?event=' + encodeURIComponent(viewing) : '');
       sb0.appendChild(sa); list.appendChild(sb0);
+      ranked(); var sr0 = runners.filter(function (q) { return q.id === soloId; })[0], se0 = sr0 && etaOf(sr0);
+      if (se0) list.appendChild(el('div', 'alert', '🏁 Perkiraan finish ' + fmtClock(se0.t) + ' WIB (sekitar ' + fmtIn(se0.t - Date.now()) + ' lagi) · sisa ' + se0.remKm.toFixed(1) + ' km · pace ' + fmtSec(se0.sec) + ' /km'));
     }
     var hasRoute = !!primaryRoute();
     var stale = runners.filter(isStale);
@@ -2054,11 +2085,18 @@
       list.appendChild(al);
     }
     if (isAdmin && !viewing && activeList.length > 1 && !soloId) list.appendChild(bulkBar());
+    var shown = 0;
     ranked().forEach(function (r, idx) {
+      if (!soloId && !matchRunner(r)) return;
+      shown++;
       var last = lastOf(r);
       var row = el('div', 'runner');
       var dot = el('div', 'dot'); dot.style.background = r.color;
       var head = el('div');
+      var fb = el('button', 'favbtn' + (favs[r.id] ? ' on' : ''), favs[r.id] ? '★' : '☆'); fb.type = 'button';
+      fb.title = favs[r.id] ? 'Hapus dari favorit' : 'Tandai favorit (disorot di peta, bisa diberi notifikasi)'; fb.setAttribute('aria-pressed', favs[r.id] ? 'true' : 'false');
+      fb.addEventListener('click', function (ev) { ev.stopPropagation(); toggleFav(r.id); });
+      head.appendChild(fb);
       if (hasRoute || viewing) head.appendChild(el('span', 'rank', '#' + (idx + 1)));
       head.appendChild(el('span', 'name', r.name || 'Pelari'));
       var st = isStale(r);
@@ -2111,7 +2149,7 @@
       if (last) {
         parts.push((r.km || 0).toFixed(2) + ' km');
         parts.push(paceNow(r, last));
-        var etaC = etaOf(r); if (etaC) parts.push('ETA ' + fmtClock(etaC.t) + ' WIB');
+        var etaC = etaOf(r); if (etaC) parts.push('Finish ±' + fmtClock(etaC.t) + ' WIB');
         if (r.pace && r.pace.avg) parts.push('rata² ' + fmtSec(r.pace.avg));
         if (r.pace && (r.pace.lapLast || r.pace.lapNow)) parts.push('lap ' + fmtSec(r.pace.lapLast || r.pace.lapNow));
         if (last.hr) parts.push(Math.round(last.hr) + ' bpm');
@@ -2147,6 +2185,39 @@
       });
       list.appendChild(row);
     });
+    if (!shown && !soloId && (searchQ || favOnly)) list.appendChild(el('div', 'empty', favOnly && !favIds().length ? 'Belum ada favorit. Ketuk ☆ pada kartu pelari.' : 'Tidak ada pelari yang cocok.'));
+  }
+  function toggleFav(id) {
+    if (favs[id]) delete favs[id];
+    else { if (favIds().length >= FAV_MAX) { toast('Maksimal ' + FAV_MAX + ' pelari favorit'); return; } favs[id] = 1; }
+    saveFavs();
+    runners.forEach(function (r) { if (r.marker && r.id === id) r.marker.setIcon(makeIcon(r)); });
+    render(); favUI(); syncFollow(false);
+  }
+  function favUI() {
+    $('favonly').classList.toggle('on', favOnly);
+    $('favonly').textContent = '★ Favorit' + (favIds().length ? ' (' + favIds().length + ')' : '');
+    var b = $('favpush');
+    b.hidden = !PUSH_OK;
+    if (!PUSH_OK) return;
+    if (Notification.permission === 'denied') { b.textContent = '🔔 Diblokir'; b.classList.remove('on'); return; }
+    b.classList.toggle('on', followOn());
+    b.textContent = followOn() ? '🔔 Notifikasi aktif' : '🔔 Beri tahu';
+  }
+  async function followPost(body) {
+    var res = await fetch('/api/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    var d = await res.json().catch(function () { return {}; });
+    if (!res.ok || (d && d.error)) throw new Error((d && d.error) || ('HTTP ' + res.status));
+    return d;
+  }
+  function syncFollow(now) {
+    if (!PUSH_OK || !followOn()) return;
+    clearTimeout(followT);
+    followT = setTimeout(async function () {
+      var sub = await pushSub();
+      if (!sub) { setFollowOn(false); favUI(); return; }
+      try { await followPost({ op: 'subscribe', sub: sub.toJSON(), ids: favIds() }); } catch (e) { /* dicoba lagi saat favorit berubah atau halaman dibuka */ }
+    }, now ? 0 : 1200);
   }
 
   // GPX hanya untuk event: admin bisa mengubah rute saat event berjalan/terjadwal; event selesai dan arsip hanya-lihat.
@@ -3029,10 +3100,11 @@
     if (!show) return;
     if (Notification.permission === 'denied') { b.textContent = '🔔 Notifikasi diblokir'; b.classList.remove('on'); b.title = 'Izinkan notifikasi untuk situs ini di pengaturan browser, lalu muat ulang.'; return; }
     var sub = await pushSub();
-    b.classList.toggle('on', !!sub);
-    b.textContent = sub ? '🔔 Notifikasi aktif' : '🔔 Aktifkan notifikasi';
-    t.hidden = !sub;
-    if (sub && Date.now() - pushRenewAt > 6 * 3600 * 1000) { // perpanjang selama admin masih login (langganan kedaluwarsa 24 jam tanpa kunjungan admin)
+    var admSub = !!sub && admOn();
+    b.classList.toggle('on', admSub);
+    b.textContent = admSub ? '🔔 Notifikasi aktif' : '🔔 Aktifkan notifikasi';
+    t.hidden = !admSub;
+    if (admSub && Date.now() - pushRenewAt > 6 * 3600 * 1000) { // perpanjang selama admin masih login (langganan kedaluwarsa 24 jam tanpa kunjungan admin)
       pushRenewAt = Date.now();
       try { await api('/api/admin', { op: 'pushSubscribe', sub: sub.toJSON() }); } catch (e) { /* sesi habis: tidak diperpanjang */ }
     }
@@ -3041,11 +3113,12 @@
     var sub = await pushSub();
     if (!sub) return;
     try { await api('/api/admin', { op: 'pushUnsubscribe', endpoint: sub.endpoint }); } catch (e) { /* abaikan */ }
-    try { await sub.unsubscribe(); } catch (e) { /* abaikan */ }
+    setAdmOn(false);
+    if (!followOn()) { try { await sub.unsubscribe(); } catch (e) { /* abaikan */ } } // langganan browser tetap dipakai bila penonton mengikuti pelari favorit
   }
   $('push-btn').addEventListener('click', async function () {
     try {
-      if (await pushSub()) { await pushOff(); toast('Notifikasi dimatikan di perangkat ini'); }
+      if ((await pushSub()) && admOn()) { await pushOff(); toast('Notifikasi dimatikan di perangkat ini'); }
       else {
         var perm = await Notification.requestPermission();
         if (perm !== 'granted') { toast('Izin notifikasi tidak diberikan'); pushUI(); return; }
@@ -3053,6 +3126,7 @@
         var reg = await navigator.serviceWorker.ready;
         var sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8FromB64u(k.key) });
         await api('/api/admin', { op: 'pushSubscribe', sub: sub.toJSON() });
+        setAdmOn(true);
         pushRenewAt = Date.now();
         toast('Notifikasi aktif di perangkat ini');
       }
@@ -3062,6 +3136,35 @@
   $('push-test').addEventListener('click', async function () {
     try { await api('/api/admin', { op: 'pushTest' }); toast('Tes dikirim'); } catch (e) { toast(e.message); }
   });
+  $('q').addEventListener('input', function () { searchQ = this.value.trim().toLowerCase(); renderList(); });
+  $('favonly').addEventListener('click', function () { favOnly = !favOnly; saveFavs(); favUI(); renderList(); });
+  $('favpush').addEventListener('click', async function () {
+    try {
+      if (followOn()) {
+        var cur = await pushSub();
+        try { if (cur) await followPost({ op: 'unsubscribe', endpoint: cur.endpoint }); } catch (e) { /* abaikan */ }
+        setFollowOn(false);
+        if (cur && !(isAdmin && admOn())) { try { await cur.unsubscribe(); } catch (e) { /* abaikan */ } }
+        toast('Notifikasi pelari favorit dimatikan');
+      } else {
+        if (!favIds().length) { toast('Tandai dulu pelari favorit dengan ☆'); return; }
+        var perm = await Notification.requestPermission();
+        if (perm !== 'granted') { toast('Izin notifikasi tidak diberikan'); favUI(); return; }
+        var sub = await pushSub();
+        if (!sub) {
+          var kr = await fetch('/api/follow'), k = await kr.json();
+          if (!kr.ok || !k.key) throw new Error('kunci notifikasi tidak tersedia');
+          var reg = await navigator.serviceWorker.ready;
+          sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8FromB64u(k.key) });
+        }
+        await followPost({ op: 'subscribe', sub: sub.toJSON(), ids: favIds() });
+        setFollowOn(true);
+        toast('Anda akan diberi tahu saat pelari favorit melewati checkpoint atau finis');
+      }
+    } catch (e) { toast('Notifikasi gagal: ' + e.message); }
+    favUI(); pushUI();
+  });
+  favUI(); setTimeout(function () { syncFollow(true); }, 3000); setInterval(function () { syncFollow(true); }, 6 * 3600 * 1000);
   $('logout').addEventListener('click', async function () { await pushOff(); logout(); loadConfig(); }); // keluar = perangkat ini berhenti menerima notifikasi
   $('login').addEventListener('submit', async function (ev) {
     ev.preventDefault();
