@@ -406,6 +406,12 @@
   @media (min-width: 820px) { .rsheet { left: auto; right: 16px; bottom: 16px; width: 440px; border-radius: 16px; max-height: 80vh; } }
   .rs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 14px 16px 6px; }
   .rs-name { font: 700 22px/1.1 var(--f-num); } .rs-sub { color: var(--muted); font-size: 13px; }
+  .rs-nav { display: flex; gap: 6px; flex: none; }
+  .rs-nav button { width: 40px; height: 40px; border: 0; border-radius: 10px; background: var(--bg); color: var(--fg); font-size: 20px; line-height: 1; cursor: pointer; }
+  .rs-nav button:disabled { opacity: .35; cursor: default; }
+  .rs-body.slide-l { animation: rs-in-l .18s ease-out; } .rs-body.slide-r { animation: rs-in-r .18s ease-out; }
+  @keyframes rs-in-l { from { opacity: .2; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+  @keyframes rs-in-r { from { opacity: .2; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
   .rs-x { width: 40px; height: 40px; border: 0; border-radius: 10px; background: var(--bg); color: var(--fg); font-size: 16px; cursor: pointer; }
   .rs-tabs { display: flex; gap: 6px; padding: 4px 16px 8px; border-bottom: 1px solid var(--line); }
   .rs-tab { flex: 1; min-height: 40px; border: 0; border-radius: 8px; background: var(--bg); color: var(--muted); font: 600 14px var(--f-body); cursor: pointer; }
@@ -897,11 +903,11 @@
   var soloId = (new URLSearchParams(location.search).get('runner') || '').slice(0, 20), soloSet = false; // ?runner=<id>: halaman satu pelari
   var FAVKEY = 'ltm.fav.v1', FAVONLYKEY = 'ltm.favonly.v1', FOLLOWKEY = 'ltm.follow.v1', ADMPUSHKEY = 'ltm.admpush.v1', FAV_MAX = 20;
   var favs = {}, favOnly = false, searchQ = '', followT = null;
-  try { (JSON.parse(localStorage.getItem(FAVKEY) || '[]') || []).forEach(function (id) { favs[String(id)] = 1; }); favOnly = localStorage.getItem(FAVONLYKEY) === '1'; } catch (e) { /* tanpa penyimpanan lokal */ }
+  try { (JSON.parse(localStorage.getItem(FAVKEY) || '[]') || []).forEach(function (id) { favs[String(id)] = 1; }); } catch (e) { /* tanpa penyimpanan lokal */ }
   function favIds() { return Object.keys(favs); }
   function saveFavs() { try { localStorage.setItem(FAVKEY, JSON.stringify(favIds())); localStorage.setItem(FAVONLYKEY, favOnly ? '1' : '0'); } catch (e) { /* abaikan */ } }
   function matchRunner(r) {
-    if (favOnly && !favs[r.id]) return false;
+    if (favOnly && favIds().length && !favs[r.id]) return false;
     if (searchQ && ((r.name || '') + ' ' + (r.bib || '')).toLowerCase().indexOf(searchQ) < 0) return false;
     return true;
   }
@@ -1508,7 +1514,11 @@
     var head = el('div', 'rs-head');
     var tt = el('div', 'rs-tt'); sheet.title = el('div', 'rs-name'); sheet.sub = el('div', 'rs-sub'); tt.appendChild(sheet.title); tt.appendChild(sheet.sub);
     var x = el('button', 'rs-x', '✕'); x.type = 'button'; x.title = 'Tutup'; x.addEventListener('click', closeSheet);
-    head.appendChild(tt); head.appendChild(x);
+    var nav = el('div', 'rs-nav');
+    var pb = el('button', '', '‹'); pb.type = 'button'; pb.title = 'Pelari sebelumnya (←)'; pb.setAttribute('aria-label', 'Pelari sebelumnya'); pb.addEventListener('click', function () { sheetStep(-1); });
+    var nb = el('button', '', '›'); nb.type = 'button'; nb.title = 'Pelari berikutnya (→)'; nb.setAttribute('aria-label', 'Pelari berikutnya'); nb.addEventListener('click', function () { sheetStep(1); });
+    nav.appendChild(pb); nav.appendChild(nb); sheet.prev = pb; sheet.next = nb;
+    head.appendChild(tt); head.appendChild(nav); head.appendChild(x);
     var tabs = el('div', 'rs-tabs');
     [['detail', 'Detail'], ['splits', 'Splits']].forEach(function (t) {
       var b = el('button', 'rs-tab', t[1]); b.type = 'button';
@@ -1518,7 +1528,27 @@
     sheet.body = el('div', 'rs-body');
     root.appendChild(head); root.appendChild(tabs); root.appendChild(sheet.body);
     document.body.appendChild(root); sheet.root = root;
-    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !root.hidden) closeSheet(); });
+    document.addEventListener('keydown', function (ev) {
+      if (root.hidden) return;
+      if (ev.key === 'Escape') closeSheet();
+      else if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && !/^(INPUT|TEXTAREA|SELECT)$/.test((ev.target && ev.target.tagName) || '') && !document.querySelector('dialog[open]')) { sheetStep(ev.key === 'ArrowLeft' ? -1 : 1); ev.preventDefault(); }
+    });
+    var sw = null;
+    function hScroll(n) { for (; n && n !== sheet.body; n = n.parentNode) if (n.scrollWidth > n.clientWidth + 2 && /(auto|scroll)/.test(getComputedStyle(n).overflowX)) return true; return false; }
+    sheet.body.addEventListener('touchstart', function (e) { sw = e.touches.length === 1 && !hScroll(e.target) ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+    sheet.body.addEventListener('touchend', function (e) {
+      if (!sw) return; var t = e.changedTouches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y; sw = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) sheetStep(dx < 0 ? 1 : -1);
+    }, { passive: true });
+  }
+  function sheetList() { var all = ranked(), f = soloId ? all : all.filter(matchRunner); return f.indexOf(sheet.r) < 0 ? all : f; }
+  function sheetStep(d) {
+    var l = sheetList(), i = l.indexOf(sheet.r);
+    if (l.length < 2 || i < 0) return;
+    var r = l[(i + d + l.length) % l.length];
+    sheet.r = r; if (r.marker && r.marker.closePopup) r.marker.closePopup();
+    sheet.body.scrollTop = 0; renderSheet();
+    sheet.body.classList.remove('slide-l', 'slide-r'); void sheet.body.offsetWidth; sheet.body.classList.add(d > 0 ? 'slide-l' : 'slide-r');
   }
   function openSheet(r, tab) {
     ensureSheet(); sheet.r = r; sheet.tab = tab || 'detail'; sheet.root.hidden = false; setMenu(false);
@@ -1531,7 +1561,9 @@
     var top = sheet.body.scrollTop;
     sheet.title.textContent = r.name || 'Pelari';
     var ev = (activeList || []).concat(eventList || []).filter(function (q) { return q.id === (r.eventId || (eventInfo && eventInfo.id)); })[0] || eventInfo;
-    sheet.sub.textContent = ev ? (ev.cat || ev.name || '') : '';
+    var sl = sheetList(), si = sl.indexOf(r);
+    sheet.sub.textContent = (ev ? (ev.cat || ev.name || '') : '') + (sl.length > 1 && si >= 0 ? (ev ? ' · ' : '') + (si + 1) + '/' + sl.length : '');
+    sheet.prev.disabled = sheet.next.disabled = sl.length < 2;
     Object.keys(sheet.tabs).forEach(function (k) { sheet.tabs[k].classList.toggle('on', k === sheet.tab); });
     sheet.body.textContent = '';
     sheet.body.appendChild(sheet.tab === 'splits' ? splitsView(r) : detailView(r));
@@ -2237,10 +2269,10 @@
       });
       list.appendChild(row);
     });
-    if (!shown && !soloId && (searchQ || favOnly)) list.appendChild(el('div', 'empty', favOnly && !favIds().length ? 'Belum ada favorit. Ketuk ☆ pada kartu pelari.' : 'Tidak ada pelari yang cocok.'));
+    if (!shown && !soloId && (searchQ || favOnly)) list.appendChild(el('div', 'empty', favOnly ? 'Tidak ada pelari favorit di daftar ini. Matikan filter ★ Favorit untuk melihat semua.' : 'Tidak ada pelari yang cocok.'));
   }
   function toggleFav(id) {
-    if (favs[id]) delete favs[id];
+    if (favs[id]) { delete favs[id]; if (!favIds().length) favOnly = false; }
     else { if (favIds().length >= FAV_MAX) { toast('Maksimal ' + FAV_MAX + ' pelari favorit'); return; } favs[id] = 1; }
     saveFavs();
     runners.forEach(function (r) { if (r.marker && r.id === id) r.marker.setIcon(makeIcon(r)); });
@@ -3212,7 +3244,10 @@
     try { await api('/api/admin', { op: 'pushTest' }); toast('Tes dikirim'); } catch (e) { toast(e.message); }
   });
   $('q').addEventListener('input', function () { searchQ = this.value.trim().toLowerCase(); renderList(); });
-  $('favonly').addEventListener('click', function () { favOnly = !favOnly; saveFavs(); favUI(); renderList(); });
+  $('favonly').addEventListener('click', function () {
+    if (!favOnly && !favIds().length) { toast('Belum ada favorit. Ketuk ☆ pada kartu pelari dulu.'); return; }
+    favOnly = !favOnly; saveFavs(); favUI(); renderList();
+  });
   $('favpush').addEventListener('click', async function () {
     try {
       if (followOn()) {
