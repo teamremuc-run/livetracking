@@ -903,11 +903,11 @@
   var soloId = (new URLSearchParams(location.search).get('runner') || '').slice(0, 20), soloSet = false; // ?runner=<id>: halaman satu pelari
   var FAVKEY = 'ltm.fav.v1', FAVONLYKEY = 'ltm.favonly.v1', FOLLOWKEY = 'ltm.follow.v1', ADMPUSHKEY = 'ltm.admpush.v1', FAV_MAX = 20;
   var favs = {}, favOnly = false, searchQ = '', followT = null;
-  try { (JSON.parse(localStorage.getItem(FAVKEY) || '[]') || []).forEach(function (id) { favs[String(id)] = 1; }); favOnly = localStorage.getItem(FAVONLYKEY) === '1'; } catch (e) { /* tanpa penyimpanan lokal */ }
+  try { (JSON.parse(localStorage.getItem(FAVKEY) || '[]') || []).forEach(function (id) { favs[String(id)] = 1; }); } catch (e) { /* tanpa penyimpanan lokal */ }
   function favIds() { return Object.keys(favs); }
   function saveFavs() { try { localStorage.setItem(FAVKEY, JSON.stringify(favIds())); localStorage.setItem(FAVONLYKEY, favOnly ? '1' : '0'); } catch (e) { /* abaikan */ } }
   function matchRunner(r) {
-    if (favOnly && !favs[r.id]) return false;
+    if (favOnly && favIds().length && !favs[r.id]) return false;
     if (searchQ && ((r.name || '') + ' ' + (r.bib || '')).toLowerCase().indexOf(searchQ) < 0) return false;
     return true;
   }
@@ -2269,10 +2269,10 @@
       });
       list.appendChild(row);
     });
-    if (!shown && !soloId && (searchQ || favOnly)) list.appendChild(el('div', 'empty', favOnly && !favIds().length ? 'Belum ada favorit. Ketuk ☆ pada kartu pelari.' : 'Tidak ada pelari yang cocok.'));
+    if (!shown && !soloId && (searchQ || favOnly)) list.appendChild(el('div', 'empty', favOnly ? 'Tidak ada pelari favorit di daftar ini. Matikan filter ★ Favorit untuk melihat semua.' : 'Tidak ada pelari yang cocok.'));
   }
   function toggleFav(id) {
-    if (favs[id]) delete favs[id];
+    if (favs[id]) { delete favs[id]; if (!favIds().length) favOnly = false; }
     else { if (favIds().length >= FAV_MAX) { toast('Maksimal ' + FAV_MAX + ' pelari favorit'); return; } favs[id] = 1; }
     saveFavs();
     runners.forEach(function (r) { if (r.marker && r.id === id) r.marker.setIcon(makeIcon(r)); });
@@ -3244,7 +3244,10 @@
     try { await api('/api/admin', { op: 'pushTest' }); toast('Tes dikirim'); } catch (e) { toast(e.message); }
   });
   $('q').addEventListener('input', function () { searchQ = this.value.trim().toLowerCase(); renderList(); });
-  $('favonly').addEventListener('click', function () { favOnly = !favOnly; saveFavs(); favUI(); renderList(); });
+  $('favonly').addEventListener('click', function () {
+    if (!favOnly && !favIds().length) { toast('Belum ada favorit. Ketuk ☆ pada kartu pelari dulu.'); return; }
+    favOnly = !favOnly; saveFavs(); favUI(); renderList();
+  });
   $('favpush').addEventListener('click', async function () {
     try {
       if (followOn()) {
