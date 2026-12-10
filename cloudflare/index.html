@@ -100,10 +100,10 @@
   #eventbox .evline { margin-bottom: 8px; line-height: 1.35; color: var(--muted); }
   #eventbox .evline b { font: 700 18px/1.2 var(--f-num); color: var(--fg); letter-spacing: .01em; }
   #eventbox .evline b.running { color: var(--live); }
-  #eventbox form { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-  #eventbox form .evt { flex: 1 1 100%; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--muted); }
-  #eventbox form input { flex: 1; min-width: 0; }
-  #eventbox select { max-width: 100%; }
+  #eventbox form, #admdlgs form { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  #eventbox form .evt, #admdlgs form .evt { flex: 1 1 100%; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--muted); }
+  #eventbox form input, #admdlgs form input { flex: 1; min-width: 0; }
+  #eventbox select, #admdlgs select { max-width: 100%; }
   #ev-clock { margin-top: 4px; font: 600 24px/1.1 var(--f-num); font-variant-numeric: tabular-nums; color: var(--fg); letter-spacing: .02em; }
   #ev-new > summary { margin: 0 0 6px; }
   #arch { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; }
@@ -122,9 +122,9 @@
   .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 6px 0; }
   .seg button { flex: 1; border: 0; border-radius: 0; background: transparent; padding: 7px 8px; cursor: pointer; }
   .seg button.on { background: var(--accent); color: #fff; }
-  #eventbox form .hint, #eventbox .hint { font-size: 12px; color: var(--muted); line-height: 1.45; white-space: pre-line; }
-  #eventbox form .err { color: #ff6b6b; font-size: 12.5px; }
-  #eventbox textarea { width: 100%; box-sizing: border-box; font: inherit; }
+  #eventbox form .hint, #eventbox .hint, #admdlgs .hint { font-size: 12px; color: var(--muted); line-height: 1.45; white-space: pre-line; }
+  #eventbox form .err, #admdlgs form .err { color: #ff6b6b; font-size: 12.5px; }
+  #eventbox textarea, #admdlgs textarea { width: 100%; box-sizing: border-box; font: inherit; }
   #grp-rows { gap: 8px; }
   #grp-rows .grp-row { display: grid; grid-template-columns: 1fr 110px; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
   #grp-rows .grp-row label { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--muted); min-width: 0; }
@@ -406,13 +406,14 @@
   @media (min-width: 820px) { .rsheet { left: auto; right: 16px; bottom: 16px; width: 440px; border-radius: 16px; max-height: 80vh; } }
   .rs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 14px 16px 6px; }
   .rs-name { font: 700 22px/1.1 var(--f-num); } .rs-sub { color: var(--muted); font-size: 13px; }
-  .rs-nav { display: flex; gap: 6px; flex: none; }
+  .rs-tt { flex: 1 1 auto; min-width: 0; } .rs-name { overflow-wrap: anywhere; }
+  .rs-nav { display: flex; gap: 6px; flex: none; margin-left: auto; }
   .rs-nav button { width: 40px; height: 40px; border: 0; border-radius: 10px; background: var(--bg); color: var(--fg); font-size: 20px; line-height: 1; cursor: pointer; }
   .rs-nav button:disabled { opacity: .35; cursor: default; }
   .rs-body.slide-l { animation: rs-in-l .18s ease-out; } .rs-body.slide-r { animation: rs-in-r .18s ease-out; }
   @keyframes rs-in-l { from { opacity: .2; transform: translateX(28px); } to { opacity: 1; transform: none; } }
   @keyframes rs-in-r { from { opacity: .2; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
-  .rs-x { width: 40px; height: 40px; border: 0; border-radius: 10px; background: var(--bg); color: var(--fg); font-size: 16px; cursor: pointer; }
+  .rs-x { flex: none; width: 40px; height: 40px; border: 0; border-radius: 10px; background: var(--bg); color: var(--fg); font-size: 16px; cursor: pointer; }
   .rs-tabs { display: flex; gap: 6px; padding: 4px 16px 8px; border-bottom: 1px solid var(--line); }
   .rs-tab { flex: 1; min-height: 40px; border: 0; border-radius: 8px; background: var(--bg); color: var(--muted); font: 600 14px var(--f-body); cursor: pointer; }
   .rs-tab.on { background: var(--accent-soft); color: var(--accent-text); }
@@ -536,8 +537,8 @@
   }
 
   /* Dropdown / combobox: judul panjang dipotong dengan "…" (bukan melebar keluar kartu); teks lengkap ada di tooltip & daftar pilihan */
-  #side select { display: block; max-width: 100%; min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
-  #side label:has(> select), #side .row > label { min-width: 0; max-width: 100%; }
+  #side select, #admdlgs select { display: block; max-width: 100%; min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+  #side label:has(> select), #side .row > label, #admdlgs label:has(> select), #admdlgs .row > label { min-width: 0; max-width: 100%; }
   #ev-sel-wrap, #ev-pick-wrap, #auto-wrap label { display: flex; flex-direction: column; gap: 3px; flex: 1 1 160px; min-width: 0; max-width: 100%; }
   #ev-sel, #ev-pick, #auto-sel, #ex-runner { width: 100%; }
   #auto-wrap label { flex-direction: row; align-items: center; flex-wrap: nowrap; }
@@ -562,8 +563,14 @@
   .pin.fav { box-shadow: 0 0 0 3px #f5b301, 0 1px 5px rgba(0,0,0,.5); }
   .lb-row.isfav:not(.follow) .lb-name::before { content: "★ "; color: #f5b301; }
   body.tv #findbar, body.solo #findbar { display: none; }
-  .admbar { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
-  .admbar button { flex: 1 1 auto; }
+  .admfab { position: fixed; left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(68px + env(safe-area-inset-bottom)); z-index: 1200; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .admfab[hidden], .admpop[hidden] { display: none; }
+  #adm-toggle { min-height: 40px; padding: 8px 16px; border-radius: 999px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 6px 22px rgba(0,0,0,.5); font: 400 12px/1 var(--f-pix); white-space: nowrap; cursor: pointer; }
+  #adm-toggle[aria-expanded="true"] { border-color: var(--accent); color: var(--accent-text); }
+  .admpop { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-width: 190px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
+  .admpop button { text-align: left; min-height: 42px; }
+  #adm-badge:not(:empty) { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--accent-fg); font-size: 11px; }
+  body.menu-open:not(.tv) #admfab, body.tv #admfab, body.picking #admfab { display: none !important; }
   #set-badge:not(:empty) { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 12px; }
   dialog.mdlg { background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 16px; padding: 0; width: min(520px, calc(100% - 24px)); max-height: min(88vh, 780px); box-shadow: 0 18px 50px rgba(0,0,0,.6); overflow: hidden; }
   dialog.mdlg.wide { width: min(640px, calc(100% - 24px)); }
@@ -612,11 +619,59 @@
     </form>
     <div id="eventbox">
       <div class="evline" id="evline"></div>
-      <div id="admbar" class="admbar" hidden>
-        <button id="ev-new" type="button" class="primary" hidden>＋ Buat event</button>
-        <button id="ev-edit-box" type="button" hidden>✎ Edit event</button>
-        <button id="set-open" type="button">⚙ Pengaturan<span id="set-badge"></span></button>
+      <div class="row" style="margin:0">
+        <label id="ev-sel-wrap" hidden>Event live
+          <select id="ev-sel" title="Pilih event yang ditampilkan"></select>
+        </label>
+        <button id="ev-end" type="button" hidden>Akhiri event</button>
+        <label id="ev-pick-wrap" hidden>Event lalu
+          <select id="ev-pick"></select>
+        </label>
+        <button id="ev-back" type="button" hidden>Kembali ke live</button>
+        <button id="ev-del" type="button" hidden>Hapus arsip</button>
       </div>
+      <div id="arch" hidden>
+        <div id="arch-sum" class="evline"></div>
+        <div class="row" style="margin:4px 0">
+          <button id="rp-play" type="button">▶ Putar ulang</button>
+          <select id="rp-speed" title="Kecepatan putar ulang">
+            <option value="60">60×</option><option value="300" selected>300×</option>
+            <option value="1800">1.800×</option><option value="7200">7.200×</option>
+          </select>
+          <span id="rp-clock"></span>
+        </div>
+        <input id="rp-slider" type="range" min="0" max="1000" value="1000" style="width:100%">
+        <div class="row" style="margin:6px 0 0">
+          <button id="ev-link" type="button">Salin link event</button>
+        </div>
+        <div class="row" id="ev-export" style="margin:6px 0 0" hidden>
+          <span>Ekspor:</span>
+          <select id="ex-runner"></select>
+          <select id="ex-fmt"><option value="gpx">GPX</option><option value="csv">CSV</option><option value="json">JSON</option></select>
+          <button id="ex-go" type="button">Unduh</button>
+          <button id="ex-all" type="button">Semua pelari (JSON)</button>
+        </div>
+      </div>
+    </div>
+    <div id="stale-wrap" class="row" style="margin-top:6px;color:var(--bad);font-size:12.5px" hidden></div>
+    <div id="findbar" class="findbar">
+      <input id="q" type="search" placeholder="Cari nama pelari" autocomplete="off" aria-label="Cari pelari">
+      <button id="favonly" type="button" title="Tampilkan hanya pelari favorit">★ Favorit</button>
+      <button id="favpush" type="button" hidden title="Terima notifikasi saat pelari favorit melewati checkpoint atau finis. Di iPhone, pasang aplikasi ke layar utama lebih dulu.">🔔 Beri tahu</button>
+    </div>
+    <section id="lb" hidden aria-label="Papan peringkat"></section>
+    <div id="list"></div>
+  </div>
+  <button id="toggle" type="button" title="Buka / tutup menu" aria-expanded="false">☰ Menu</button>
+  <div id="admfab" class="admfab" hidden>
+    <div id="admpop" class="admpop" role="menu" hidden>
+      <button id="ev-new" type="button" role="menuitem" class="primary" hidden>＋ Buat event</button>
+      <button id="ev-edit-box" type="button" role="menuitem" hidden>✎ Edit event</button>
+      <button id="set-open" type="button" role="menuitem">⚙ Pengaturan<span id="set-badge"></span></button>
+    </div>
+    <button id="adm-toggle" type="button" aria-haspopup="menu" aria-expanded="false" title="Menu admin">⚙ Admin<span id="adm-badge"></span></button>
+  </div>
+  <div id="admdlgs">
       <dialog id="ev-new-dlg" class="mdlg" aria-labelledby="ev-new-t">
       <div class="mhead"><h2 id="ev-new-t">Buat event</h2><button type="button" class="mclose" data-dclose aria-label="Tutup">✕</button></div>
       <div class="mbody">
@@ -661,41 +716,6 @@
         <button class="primary" id="ee-go" type="submit">Simpan perubahan</button>
       </form>
       </div></dialog>
-      <div class="row" style="margin:0">
-        <label id="ev-sel-wrap" hidden>Event live
-          <select id="ev-sel" title="Pilih event yang ditampilkan"></select>
-        </label>
-        <button id="ev-end" type="button" hidden>Akhiri event</button>
-        <label id="ev-pick-wrap" hidden>Event lalu
-          <select id="ev-pick"></select>
-        </label>
-        <button id="ev-back" type="button" hidden>Kembali ke live</button>
-        <button id="ev-del" type="button" hidden>Hapus arsip</button>
-      </div>
-      <div id="arch" hidden>
-        <div id="arch-sum" class="evline"></div>
-        <div class="row" style="margin:4px 0">
-          <button id="rp-play" type="button">▶ Putar ulang</button>
-          <select id="rp-speed" title="Kecepatan putar ulang">
-            <option value="60">60×</option><option value="300" selected>300×</option>
-            <option value="1800">1.800×</option><option value="7200">7.200×</option>
-          </select>
-          <span id="rp-clock"></span>
-        </div>
-        <input id="rp-slider" type="range" min="0" max="1000" value="1000" style="width:100%">
-        <div class="row" style="margin:6px 0 0">
-          <button id="ev-link" type="button">Salin link event</button>
-        </div>
-        <div class="row" id="ev-export" style="margin:6px 0 0" hidden>
-          <span>Ekspor:</span>
-          <select id="ex-runner"></select>
-          <select id="ex-fmt"><option value="gpx">GPX</option><option value="csv">CSV</option><option value="json">JSON</option></select>
-          <button id="ex-go" type="button">Unduh</button>
-          <button id="ex-all" type="button">Semua pelari (JSON)</button>
-        </div>
-      </div>
-    </div>
-    <div id="stale-wrap" class="row" style="margin-top:6px;color:var(--bad);font-size:12.5px" hidden></div>
     <dialog id="set-dlg" class="mdlg wide" aria-labelledby="set-t">
     <div class="mhead"><h2 id="set-t">Pengaturan</h2><button type="button" class="mclose" data-dclose aria-label="Tutup">✕</button></div>
     <div class="mtabs" role="tablist">
@@ -786,15 +806,7 @@
     </div>
     </div>
     </dialog>
-    <div id="findbar" class="findbar">
-      <input id="q" type="search" placeholder="Cari nama pelari" autocomplete="off" aria-label="Cari pelari">
-      <button id="favonly" type="button" title="Tampilkan hanya pelari favorit">★ Favorit</button>
-      <button id="favpush" type="button" hidden title="Terima notifikasi saat pelari favorit melewati checkpoint atau finis. Di iPhone, pasang aplikasi ke layar utama lebih dulu.">🔔 Beri tahu</button>
-    </div>
-    <section id="lb" hidden aria-label="Papan peringkat"></section>
-    <div id="list"></div>
   </div>
-  <button id="toggle" type="button" title="Buka / tutup menu" aria-expanded="false">☰ Menu</button>
   <button id="help-btn" type="button" title="Tentang aplikasi ini" aria-label="Tentang aplikasi ini">?</button>
 </div>
 
@@ -2721,7 +2733,7 @@
     $('login').hidden = !(ON_ADMIN_PATH && !isAdmin); // form login hanya terbuka di /admin atau /login
     if (ON_ADMIN_PATH && isAdmin && adminLoaded) location.replace('/');
     $('add').hidden = !isAdmin;
-    $('admbar').hidden = !isAdmin;
+    $('admfab').hidden = !isAdmin; if (!isAdmin) setAdmPop(false);
     $('io').hidden = !isAdmin;
     $('pend').hidden = !isAdmin;
     $('gpx-admin').hidden = !routesEditable();
@@ -3107,10 +3119,14 @@
     d.addEventListener('click', function (e) { if (e.target === d) d.close(); });
     Array.prototype.forEach.call(d.querySelectorAll('[data-dclose]'), function (b) { b.addEventListener('click', function () { d.close(); }); });
   });
-  $('set-open').addEventListener('click', function () { openSettings(); });
-  $('ev-new').addEventListener('click', function () { openDlg('ev-new-dlg'); });
-  $('ev-edit-box').addEventListener('click', function () { openDlg('ev-edit-dlg'); });
-  new MutationObserver(function () { var n = parseInt($('pend-n').textContent, 10) || 0; $('set-badge').textContent = n > 0 ? String(n) : ''; }).observe($('pend-n'), { childList: true, characterData: true, subtree: true });
+  function setAdmPop(on) { $('admpop').hidden = !on; $('adm-toggle').setAttribute('aria-expanded', on ? 'true' : 'false'); }
+  $('adm-toggle').addEventListener('click', function (e) { e.stopPropagation(); setAdmPop($('admpop').hidden); });
+  document.addEventListener('click', function (e) { if (!$('admpop').hidden && !$('admfab').contains(e.target)) setAdmPop(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('admpop').hidden && !document.querySelector('dialog[open]')) setAdmPop(false); });
+  $('set-open').addEventListener('click', function () { setAdmPop(false); openSettings(); });
+  $('ev-new').addEventListener('click', function () { setAdmPop(false); openDlg('ev-new-dlg'); });
+  $('ev-edit-box').addEventListener('click', function () { setAdmPop(false); openDlg('ev-edit-dlg'); });
+  new MutationObserver(function () { var n = parseInt($('pend-n').textContent, 10) || 0; $('set-badge').textContent = $('adm-badge').textContent = n > 0 ? String(n) : ''; }).observe($('pend-n'), { childList: true, characterData: true, subtree: true });
   $('mail-btn').addEventListener('click', function () { adminOp({ op: 'setSettings', emailScript: !mailOn }); });
   function toLocalInput(ms) {
     if (!ms) return '';
