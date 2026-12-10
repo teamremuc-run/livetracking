@@ -565,12 +565,19 @@
   body.tv #findbar, body.solo #findbar { display: none; }
   .admfab { position: fixed; left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(68px + env(safe-area-inset-bottom)); z-index: 1200; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
   .admfab[hidden], .admpop[hidden] { display: none; }
+  body.past-open #admfab { visibility: hidden; }
+  body.has-past #admfab { bottom: calc(116px + env(safe-area-inset-bottom)); }
+  #past-toggle { min-height: 40px; padding: 8px 16px; border-radius: 999px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 6px 22px rgba(0,0,0,.5); font: 400 12px/1 var(--f-pix); white-space: nowrap; cursor: pointer; }
+  #past-toggle[aria-expanded="true"] { border-color: var(--accent); color: var(--accent-text); }
+  #pastpop { min-width: 230px; }
+  #pastpop label { flex: none; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+  #pastpop select { width: 100%; }
   #adm-toggle { min-height: 40px; padding: 8px 16px; border-radius: 999px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 6px 22px rgba(0,0,0,.5); font: 400 12px/1 var(--f-pix); white-space: nowrap; cursor: pointer; }
   #adm-toggle[aria-expanded="true"] { border-color: var(--accent); color: var(--accent-text); }
   .admpop { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-width: 190px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
   .admpop button { text-align: left; min-height: 42px; }
   #adm-badge:not(:empty) { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--accent-fg); font-size: 11px; }
-  body.menu-open:not(.tv) #admfab, body.tv #admfab, body.picking #admfab { display: none !important; }
+  body.menu-open:not(.tv) #admfab, body.tv #admfab, body.picking #admfab, body.menu-open:not(.tv) #pastfab, body.tv #pastfab, body.picking #pastfab { display: none !important; }
   #set-badge:not(:empty) { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 12px; }
   dialog.mdlg { background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 16px; padding: 0; width: min(520px, calc(100% - 24px)); max-height: min(88vh, 780px); box-shadow: 0 18px 50px rgba(0,0,0,.6); overflow: hidden; }
   dialog.mdlg.wide { width: min(640px, calc(100% - 24px)); }
@@ -624,9 +631,6 @@
           <select id="ev-sel" title="Pilih event yang ditampilkan"></select>
         </label>
         <button id="ev-end" type="button" hidden>Akhiri event</button>
-        <label id="ev-pick-wrap" hidden>Event lalu
-          <select id="ev-pick"></select>
-        </label>
         <button id="ev-back" type="button" hidden>Kembali ke live</button>
         <button id="ev-del" type="button" hidden>Hapus arsip</button>
       </div>
@@ -663,6 +667,14 @@
     <div id="list"></div>
   </div>
   <button id="toggle" type="button" title="Buka / tutup menu" aria-expanded="false">☰ Menu</button>
+  <div id="pastfab" class="admfab pastfab" hidden>
+    <div id="pastpop" class="admpop" hidden>
+      <label id="ev-pick-wrap">Event lalu
+        <select id="ev-pick"></select>
+      </label>
+    </div>
+    <button id="past-toggle" type="button" aria-haspopup="true" aria-expanded="false" title="Event lalu">🗂 Event lalu</button>
+  </div>
   <div id="admfab" class="admfab" hidden>
     <div id="admpop" class="admpop" role="menu" hidden>
       <button id="ev-new" type="button" role="menuitem" class="primary" hidden>＋ Buat event</button>
@@ -2901,10 +2913,13 @@
       if (keep) xr.value = keep;
     }
     var pick = $('ev-pick');
-    $('ev-pick-wrap').hidden = !eventList.length || !!viewing;
+    $('pastfab').hidden = !eventList.length;
+    document.body.classList.toggle('has-past', !!eventList.length);
+    if (!eventList.length) setPastPop(false);
     pick.textContent = '';
     var o0 = el('option', null, 'Pilih event…'); o0.value = ''; pick.appendChild(o0);
     eventList.forEach(function (e) { var o = el('option', null, e.name + ' (' + fmtDT(e.endedAt) + ')'); o.value = e.id; pick.appendChild(o); });
+    pick.value = viewing || '';
   }
   async function enterArchive(eid) {
     try {
@@ -2970,7 +2985,7 @@
     await loadConfig();
   });
   $('auto-sel').addEventListener('change', function () { adminOp({ op: 'setSettings', autoEventId: this.value }); });
-  $('ev-pick').addEventListener('change', function () { if (this.value) enterArchive(this.value); });
+  $('ev-pick').addEventListener('change', function () { if (this.value) { setPastPop(false); enterArchive(this.value); } });
   $('ev-back').addEventListener('click', leaveArchive);
   $('ev-del').addEventListener('click', async function () {
     var ev = eventList.filter(function (e) { return e.id === viewing; })[0];
@@ -3119,8 +3134,12 @@
     d.addEventListener('click', function (e) { if (e.target === d) d.close(); });
     Array.prototype.forEach.call(d.querySelectorAll('[data-dclose]'), function (b) { b.addEventListener('click', function () { d.close(); }); });
   });
+  function setPastPop(on) { document.body.classList.toggle('past-open', !!on); $('pastpop').hidden = !on; $('past-toggle').setAttribute('aria-expanded', on ? 'true' : 'false'); }
+  $('past-toggle').addEventListener('click', function (e) { e.stopPropagation(); var on = $('pastpop').hidden; setPastPop(on); if (on) setAdmPop(false); });
+  document.addEventListener('click', function (e) { if (!$('pastpop').hidden && !$('pastfab').contains(e.target)) setPastPop(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('pastpop').hidden && !document.querySelector('dialog[open]')) setPastPop(false); });
   function setAdmPop(on) { $('admpop').hidden = !on; $('adm-toggle').setAttribute('aria-expanded', on ? 'true' : 'false'); }
-  $('adm-toggle').addEventListener('click', function (e) { e.stopPropagation(); setAdmPop($('admpop').hidden); });
+  $('adm-toggle').addEventListener('click', function (e) { e.stopPropagation(); var on = $('admpop').hidden; setAdmPop(on); if (on) setPastPop(false); });
   document.addEventListener('click', function (e) { if (!$('admpop').hidden && !$('admfab').contains(e.target)) setAdmPop(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('admpop').hidden && !document.querySelector('dialog[open]')) setAdmPop(false); });
   $('set-open').addEventListener('click', function () { setAdmPop(false); openSettings(); });
