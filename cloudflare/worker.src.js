@@ -1928,7 +1928,7 @@ export default {
         return jsonRes(r, r.status === 'queued' || r.status === 'accepted' ? 201 : 200);
       }
       // /tv dan /monitor = Monitor view (layar besar). /admin dan /login memakai halaman yang sama; di sana form login otomatis terbuka (tombol login tidak ada di halaman publik).
-      if (u.pathname === '/' || u.pathname === '/index.html' || /^\/(admin|login|tv|monitor)\/?$/.test(u.pathname)) {
+      if (u.pathname === '/' || u.pathname === '/index.html' || /^\/(admin|login|tv|monitor|help|bantuan)\/?$/.test(u.pathname)) { // /help dan /bantuan: halaman sama, dialog bantuan terbuka otomatis
         return new Response(INDEX_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
       }
       if (u.pathname === '/healthz') return new Response('ok');

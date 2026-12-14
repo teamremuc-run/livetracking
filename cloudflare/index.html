@@ -302,6 +302,19 @@
   #routebar .rb-t { font-weight: 600; font-size: 13px; padding: 0 6px; display: inline-flex; align-items: center; gap: 8px; }
   #routebar .rb-t .sw { width: 22px; height: 4px; border-radius: 2px; background: #ff2d2d; box-shadow: 0 0 6px 1px rgba(255, 45, 45, .75); }
   #routebar button { min-height: 38px; }
+  #routebar .rb-t { flex: 1 1 auto; min-width: 0; }
+  #routebar .rb-t .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #routebar .rb-t .sw { flex: none; }
+  #routebar .rb-a { flex: none; display: flex; align-items: center; gap: 6px; }
+  /* HP: bar di atas peta (di bawah kontrol atas, di kiri tombol "?"), satu baris sehingga ✕ tidak turun */
+  @media (max-width: 819px) {
+    #routebar { top: calc(56px + env(safe-area-inset-top, 0px)); bottom: auto; left: 10px; right: 60px; transform: none; max-width: none; flex-wrap: nowrap; justify-content: flex-start; padding: 5px 6px; gap: 4px; }
+    #routebar button { min-height: 36px; padding: 6px 9px; font-size: 12.5px; white-space: nowrap; }
+    #routebar .rb-t { font-size: 12.5px; padding: 0 4px; gap: 6px; }
+    #routebar .rb-t .sw { width: 16px; }
+    #routebar .rb-a { flex-wrap: wrap; justify-content: flex-end; }
+    #routebar button .lbl { display: none; }
+  }
 
 
   /* ---- Tombol bantuan "?" di bawah tombol sembunyi/tampilkan panel ---- */
@@ -873,6 +886,7 @@
         <button type="button" class="howto-btn" data-howto="coros">COROS</button>
       </div></li>
   </ul>
+  <div class="howto-row" style="margin:10px 0 0"><button type="button" id="help-link" title="Salin link halaman bantuan">🔗 Salin link bantuan</button></div>
 </dialog>
 
 <dialog id="howto" aria-labelledby="howto-title">
@@ -3022,16 +3036,20 @@
     var show = routeShown && !!ev && !soloId && metas.length > 0;
     bar.hidden = !show; bar.textContent = '';
     if (!show) return;
-    var t = el('span', 'rb-t'); t.appendChild(el('span', 'sw')); t.appendChild(document.createTextNode(ev.name)); bar.appendChild(t);
-    metas.forEach(function (m) {
-      var b = el('button', null, '⬇ GPX' + (metas.length > 1 ? ' · ' + (m.name || 'Rute') : '')); b.type = 'button'; b.title = 'Unduh rute sebagai file GPX';
+    var t = el('span', 'rb-t'); t.appendChild(el('span', 'sw')); t.appendChild(el('span', 'nm', ev.name)); t.title = ev.name; bar.appendChild(t);
+    var acts = el('div', 'rb-a');
+    metas.forEach(function (m, i) {
+      var b = el('button', null, '⬇ GPX' + (metas.length > 1 ? ' ' + (i + 1) : '')); b.type = 'button'; b.title = 'Unduh rute sebagai file GPX' + (metas.length > 1 ? ': ' + (m.name || 'Rute ' + (i + 1)) : '');
       b.addEventListener('click', function () { downloadRouteGpx(ev.name, m); });
-      bar.appendChild(b);
+      acts.appendChild(b);
     });
-    var sb = el('button', null, '↗ Bagikan'); sb.type = 'button'; sb.addEventListener('click', function () { shareLink(id, ev.name); }); bar.appendChild(sb);
+    var sb = el('button', null, '↗'); sb.type = 'button'; sb.title = 'Bagikan link event'; sb.setAttribute('aria-label', 'Bagikan link event');
+    sb.appendChild(el('span', 'lbl', ' Bagikan')); // teks "Bagikan" disembunyikan di HP supaya nama event lebih lega
+    sb.addEventListener('click', function () { shareLink(id, ev.name); }); acts.appendChild(sb);
     var xb = el('button', null, '✕'); xb.type = 'button'; xb.title = 'Sembunyikan rute'; xb.setAttribute('aria-label', 'Sembunyikan rute');
     xb.addEventListener('click', function () { setRouteShown(false); renderLiveList(); });
-    bar.appendChild(xb);
+    acts.appendChild(xb);
+    bar.appendChild(acts);
   }
   function renderArchRoute() {
     var box = $('arch-route'); if (!box) return;
@@ -3857,13 +3875,29 @@
   (function () { // tombol bantuan "?": popup non-modal di tengah peta; tutup dengan ✕, klik di luar, atau Esc
     var d = $('help'), b = $('help-btn');
     if (!d || !b) return;
-    function closeH() { if (d.close) d.close(); else d.removeAttribute('open'); }
+    // Bantuan punya link sendiri: /help (alias /bantuan). Dibuka -> alamat berubah ke /help; ditutup -> alamat kembali seperti semula.
+    var HELP_PATH = '/help', helpPrev = null, onHelpPath = /^\/(help|bantuan)\/?$/.test(location.pathname);
+    function helpUrl() { return location.origin + HELP_PATH; }
+    function closeH() {
+      if (d.close) d.close(); else d.removeAttribute('open');
+      if (helpPrev !== null) { try { history.replaceState(null, '', helpPrev); } catch (e) { /* abaikan */ } helpPrev = null; }
+    }
+    function openH() {
+      if (typeof d.show === 'function') d.show(); else d.setAttribute('open', '');
+      d.scrollTop = 0;
+      if (helpPrev === null) {
+        helpPrev = onHelpPath ? '/' + location.search : location.pathname + location.search + location.hash;
+        try { history.replaceState(null, '', HELP_PATH); } catch (e) { /* abaikan */ }
+      }
+    }
     b.addEventListener('click', function (e) {
       e.stopPropagation();
       if (d.open) { closeH(); return; }
-      if (typeof d.show === 'function') d.show(); else d.setAttribute('open', '');
-      d.scrollTop = 0;
+      openH();
     });
+    var hl = $('help-link');
+    if (hl) hl.addEventListener('click', function () { copyText(helpUrl(), 'Link bantuan disalin'); });
+    if (onHelpPath) setTimeout(openH, 0); // buka /help langsung menampilkan bantuan
     $('help-close').addEventListener('click', closeH);
     d.querySelectorAll('.howto-btn').forEach(function (x) { x.addEventListener('click', closeH); }); // panduan Garmin/COROS tampil di dialog sendiri
     document.addEventListener('click', function (e) { if (d.open && !d.contains(e.target)) closeH(); });
