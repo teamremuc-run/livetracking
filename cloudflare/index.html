@@ -273,6 +273,35 @@
   .route:last-child { border-bottom: 0; }
   .route .rname { cursor: pointer; font-weight: 600; }
   .route .tag { font-size: 12px; color: var(--accent-text); }
+  /* Daftar event live: klik = pilih event + tampilkan rutenya (merah solid, glow) */
+  #livelist { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+  #livelist[hidden] { display: none; }
+  .lv { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  .lv.sel { border-color: var(--accent); }
+  .lv-h { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 6px 6px 10px; cursor: pointer; }
+  .lv-h:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
+  .lv-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .lv-dot.run { background: var(--live); }
+  .lv-t { flex: 1; min-width: 0; }
+  .lv-n { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lv-s { display: block; font-size: 12px; color: var(--muted); }
+  .lv-ln { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 8px; text-decoration: none; color: var(--fg); }
+  .lv-ln:hover { background: var(--line-soft); }
+  .lv-b { display: none; padding: 0 10px 10px; }
+  .lv.open .lv-b { display: block; }
+  .lv-rt { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 13px; border-top: 1px solid var(--line-soft); }
+  .lv-rt .sw { flex: none; width: 24px; height: 4px; border-radius: 2px; background: #ff2d2d; box-shadow: 0 0 6px 1px rgba(255, 45, 45, .75); }
+  .lv-rt .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lv-rt button, .lv-acts button { min-height: 36px; }
+  .lv-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .lv-empty { font-size: 12.5px; color: var(--muted); padding: 4px 0; }
+  #arch-route { margin: 6px 0 0; }
+  /* Bar melayang di peta saat rute event ditampilkan: GPX, bagikan, sembunyikan */
+  #routebar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(68px + env(safe-area-inset-bottom)); z-index: 1150; display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: min(620px, calc(100vw - 20px)); padding: 6px 8px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 26px rgba(0,0,0,.35); }
+  #routebar[hidden], body.menu-open #routebar, body.tv #routebar, body.picking #routebar { display: none; }
+  #routebar .rb-t { font-weight: 600; font-size: 13px; padding: 0 6px; display: inline-flex; align-items: center; gap: 8px; }
+  #routebar .rb-t .sw { width: 22px; height: 4px; border-radius: 2px; background: #ff2d2d; box-shadow: 0 0 6px 1px rgba(255, 45, 45, .75); }
+  #routebar button { min-height: 38px; }
 
 
   /* ---- Tombol bantuan "?" di bawah tombol sembunyi/tampilkan panel ---- */
@@ -626,6 +655,7 @@
     </form>
     <div id="eventbox">
       <div class="evline" id="evline"></div>
+      <div id="livelist" hidden></div>
       <div class="row" style="margin:0">
         <label id="ev-sel-wrap" hidden>Event live
           <select id="ev-sel" title="Pilih event yang ditampilkan"></select>
@@ -645,6 +675,7 @@
           <span id="rp-clock"></span>
         </div>
         <input id="rp-slider" type="range" min="0" max="1000" value="1000" style="width:100%">
+        <div id="arch-route"></div>
         <div class="row" style="margin:6px 0 0">
           <button id="ev-link" type="button">Salin link event</button>
         </div>
@@ -667,6 +698,7 @@
     <div id="list"></div>
   </div>
   <button id="toggle" type="button" title="Buka / tutup menu" aria-expanded="false">☰ Menu</button>
+  <div id="routebar" hidden></div>
   <div id="pastfab" class="admfab pastfab" hidden>
     <div id="pastpop" class="admpop" hidden>
       <label id="ev-pick-wrap">Event lalu
@@ -912,6 +944,7 @@
   }).addTo(map);
 
   var runners = [], routes = [], primaryId = null, isAdmin = false;
+  var ROUTE_RED = '#ff2d2d', routeShown = false; // rute GPX hanya digambar setelah event diklik (routeShown)
   var gpxOn = true, routeMeta = []; // gpxOn: diatur admin; bila mati, rute tidak digambar & tidak dipakai mengurutkan pelari
   var timer = null, paused = false, autoFit = true, serverInterval = 30, corosFast = false, curEff = 0;
   var cfgVer = 0, cfgLoading = false;                       // versi config dari server: config dimuat ulang hanya bila versinya naik
@@ -1260,7 +1293,7 @@
   function fitAll() {
     var b = [];
     runners.forEach(function (r) { r.points.forEach(function (p) { b.push([p.lat, p.lon]); }); });
-    routes.forEach(function (rt) { (rt.segs || []).forEach(function (s) { s.forEach(function (p) { b.push(p); }); }); }); // rute ikut dalam "Lihat semua"
+    if (routeShown) routes.forEach(function (rt) { (rt.segs || []).forEach(function (s) { s.forEach(function (p) { b.push(p); }); }); }); // rute ikut dalam "Lihat semua" bila sedang ditampilkan
     if (b.length) map.fitBounds(b, { padding: [40, 40], maxZoom: 17 });
   }
 
@@ -1273,9 +1306,13 @@
   function drawRoute(rt) {
     if (rt.layer) map.removeLayer(rt.layer);
     var g = L.layerGroup();
+    // Garis rute: SOLID merah dengan glow (halo berlapis, tanpa dashArray); warna rute dari admin tidak dipakai di peta.
+    var GLOW = [{ w: 18, o: 0.10 }, { w: 13, o: 0.16 }, { w: 9, o: 0.26 }];
     rt.segs.forEach(function (seg) {
-      var pl = L.polyline(seg, { color: rt.color, weight: 5, opacity: 0.65, dashArray: '10 8', interactive: false });
-      g.addLayer(pl);
+      GLOW.forEach(function (gl) {
+        g.addLayer(L.polyline(seg, { color: ROUTE_RED, weight: gl.w, opacity: gl.o, lineCap: 'round', lineJoin: 'round', interactive: false }));
+      });
+      g.addLayer(L.polyline(seg, { color: ROUTE_RED, weight: 4, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }));
     });
     var first = rt.segs[0][0], lastSeg = rt.segs[rt.segs.length - 1], end = lastSeg[lastSeg.length - 1];
     g.addLayer(L.circleMarker(first, { radius: 7, color: '#fff', weight: 2, fillColor: '#16a34a', fillOpacity: 1 }).bindTooltip('Start · ' + rt.name));
@@ -1285,9 +1322,34 @@
       if (w.name) m.bindTooltip(w.name);
       g.addLayer(m);
     });
-    g.addTo(map);
-    g.eachLayer(function (l) { if (l.bringToBack && l instanceof L.Polyline && !(l instanceof L.CircleMarker)) l.bringToBack(); });
+    if (routeShown) { // rute baru tampil di peta setelah event diklik
+      g.addTo(map);
+      g.eachLayer(function (l) { if (l.bringToBack && l instanceof L.Polyline && !(l instanceof L.CircleMarker)) l.bringToBack(); });
+    }
     rt.layer = g; rt.flat = null;
+  }
+  function routeBounds() {
+    var b = [];
+    routes.forEach(function (rt) { (rt.segs || []).forEach(function (s) { s.forEach(function (p) { b.push(p); }); }); });
+    return b;
+  }
+  var pendingRouteFit = false;
+  function fitRoutes() {
+    var b = routeBounds();
+    if (!b.length) return false;
+    autoFit = false; pendingRouteFit = false;
+    map.fitBounds(b, { padding: [40, 40], maxZoom: 17 });
+    return true;
+  }
+  // Tampilkan/sembunyikan rute event yang dipilih di peta.
+  function setRouteShown(v) {
+    routeShown = !!v;
+    routes.forEach(function (rt) {
+      if (!rt.segs) return;
+      if (routeShown) drawRoute(rt); else if (rt.layer) { map.removeLayer(rt.layer); }
+    });
+    if (routeShown) { if (!fitRoutes()) pendingRouteFit = true; } else pendingRouteFit = false;
+    renderRouteBar();
   }
   function routeIndex(rt) {
     if (rt.flat) return rt.flat;
@@ -2365,6 +2427,7 @@
   }
   function zoomRoute(rt) {
     if (!rt.segs) return;
+    if (!routeShown) { routeShown = true; routes.forEach(function (x) { if (x.segs) drawRoute(x); }); renderLiveList(); } // melihat rute dari panel GPX = menampilkannya
     var b = []; rt.segs.forEach(function (s) { s.forEach(function (p) { b.push(p); }); });
     autoFit = false;
     map.fitBounds(b, { padding: [40, 40] });
@@ -2409,7 +2472,8 @@
           rt.segs = d.segs; rt.wpts = d.wpts || [];
           drawRoute(rt); runners.forEach(function (r) { r.progKey = null; }); try { setCps(cpList); } catch (e) { /* abaikan */ }
           if (zoomRouteId === rt.id) { zoomRouteId = null; zoomRoute(rt); }
-          else if (autoFit && !runners.some(function (r) { return r.points.length; })) fitAll();
+          else if (routeShown && pendingRouteFit) fitRoutes();
+          else if (routeShown && autoFit && !runners.some(function (r) { return r.points.length; })) fitAll();
           render(); renderRoutes();
         }).catch(function () { /* dicoba lagi pada polling berikutnya */ }).then(function () { rt.loading = false; });
       }
@@ -2845,6 +2909,137 @@
     }
   }
   setInterval(tickClock, 1000);
+  // ---- Daftar event live: klik = pilih event + tampilkan rutenya; unduh GPX, bagikan, dan link per event ----
+  function evLink(id) { return location.origin + '/?event=' + encodeURIComponent(id); }
+  function copyText(text, okMsg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast(okMsg || 'Tersalin'); }, function () { prompt('Salin link:', text); });
+    else prompt('Salin link:', text);
+  }
+  function shareLink(id, name) {
+    var url = evLink(id);
+    if (navigator.share) {
+      navigator.share({ title: name, text: 'Live tracking: ' + name, url: url }).catch(function (e) { if (!e || e.name !== 'AbortError') copyText(url, 'Link disalin'); });
+      return;
+    }
+    copyText(url, 'Link disalin');
+  }
+  function xmlEsc(s) { return String(s == null ? '' : s).replace(/[<>&"']/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]; }); }
+  function buildGpx(name, segs, wpts) {
+    var x = ['<?xml version="1.0" encoding="UTF-8"?>', '<gpx version="1.1" creator="Live Track Map" xmlns="http://www.topografix.com/GPX/1/1">', '<metadata><name>' + xmlEsc(name) + '</name></metadata>'];
+    (wpts || []).forEach(function (w) { x.push('<wpt lat="' + (+w.lat).toFixed(6) + '" lon="' + (+w.lon).toFixed(6) + '">' + (w.name ? '<name>' + xmlEsc(w.name) + '</name>' : '') + '</wpt>'); });
+    x.push('<trk><name>' + xmlEsc(name) + '</name>');
+    segs.forEach(function (seg) {
+      x.push('<trkseg>');
+      seg.forEach(function (p) { x.push('<trkpt lat="' + (+p[0]).toFixed(6) + '" lon="' + (+p[1]).toFixed(6) + '"/>'); });
+      x.push('</trkseg>');
+    });
+    x.push('</trk>', '</gpx>');
+    return x.join('\n');
+  }
+  function safeFile(s) { return String(s || 'rute').replace(/[^A-Za-z0-9À-￿ .\-_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'rute'; }
+  async function downloadRouteGpx(evName, meta) {
+    try {
+      var rt = routes.filter(function (q) { return q.id === meta.id && q.segs; })[0];
+      var d = rt ? { segs: rt.segs, wpts: rt.wpts } : await api('/api/route?id=' + encodeURIComponent(meta.id));
+      if (!d || !d.segs || !d.segs.length) throw new Error('rute kosong');
+      var blob = new Blob([buildGpx(meta.name || evName, d.segs, d.wpts || [])], { type: 'application/gpx+xml' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = safeFile(evName + (meta.name && meta.name !== evName ? ' - ' + meta.name : '')) + '.gpx';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+    } catch (e) { toast('Gagal mengunduh GPX: ' + e.message); }
+  }
+  // Isi rincian satu event: daftar rute (garis merah) + unduh GPX, bagikan, salin link.
+  function eventDetailEl(evId, evName, metas) {
+    var wrap = el('div', 'lv-b-in');
+    if (!metas.length) wrap.appendChild(el('div', 'lv-empty', gpxOn ? 'Event ini tidak punya rute GPX.' : 'Rute tidak ditampilkan.'));
+    metas.forEach(function (m) {
+      var row = el('div', 'lv-rt');
+      row.appendChild(el('span', 'sw'));
+      row.appendChild(el('span', 'nm', (m.name || 'Rute') + (m.km ? ' · ' + (+m.km).toFixed(2) + ' km' : '')));
+      var b = el('button', null, '⬇ GPX'); b.type = 'button'; b.title = 'Unduh rute sebagai file GPX';
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); downloadRouteGpx(evName, m); });
+      row.appendChild(b); wrap.appendChild(row);
+    });
+    var acts = el('div', 'lv-acts');
+    var sb = el('button', null, '↗ Bagikan'); sb.type = 'button';
+    sb.addEventListener('click', function (ev) { ev.stopPropagation(); shareLink(evId, evName); });
+    var cb = el('button', null, '🔗 Salin link'); cb.type = 'button';
+    cb.addEventListener('click', function (ev) { ev.stopPropagation(); copyText(evLink(evId), 'Link disalin'); });
+    acts.appendChild(sb); acts.appendChild(cb); wrap.appendChild(acts);
+    return wrap;
+  }
+  async function toggleLiveEvent(id) {
+    if (id === selEventId && routeShown) { setRouteShown(false); renderLiveList(); return; } // klik lagi = sembunyikan rute
+    var changed = id !== selEventId;
+    selEventId = id; saveSel();
+    try { history.replaceState(null, '', '?event=' + encodeURIComponent(id)); } catch (e) { /* abaikan */ }
+    if (changed) {
+      routeShown = true; pendingRouteFit = true; autoFitDone = false; liveEventId = '__none__';
+      await loadConfig();
+    }
+    setRouteShown(true); renderLiveList();
+    setMenu(false); // tutup menu supaya rute di peta terlihat (GPX/bagikan ada di bar bawah peta)
+  }
+  function renderLiveList() {
+    var box = $('livelist'); if (!box) return;
+    var show = !viewing && activeList.length > 0 && !soloId;
+    box.hidden = !show;
+    if (!show) { box.dataset.sig = ''; return; }
+    var sig = activeList.map(function (e) {
+      var er = (gpxOn && evRoutesMap[e.id]) ? (evRoutesMap[e.id].routes || []) : [];
+      return [e.id, e.name, e.status, e.startAt || '', e.startedAt || '', er.map(function (m) { return m.id + ':' + m.km + ':' + m.name; }).join(',')].join('|');
+    }).join(';') + '#' + selEventId + '#' + routeShown + '#' + gpxOn;
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig; box.textContent = '';
+    activeList.forEach(function (e) {
+      var metas = (gpxOn && evRoutesMap[e.id]) ? (evRoutesMap[e.id].routes || []) : [];
+      var isSel = e.id === selEventId, open = isSel && routeShown;
+      var card = el('div', 'lv' + (isSel ? ' sel' : '') + (open ? ' open' : ''));
+      var h = el('div', 'lv-h'); h.tabIndex = 0; h.setAttribute('role', 'button'); h.setAttribute('aria-expanded', open ? 'true' : 'false');
+      h.appendChild(el('span', 'lv-dot' + (e.status === 'running' ? ' run' : '')));
+      var t = el('div', 'lv-t');
+      t.appendChild(el('span', 'lv-n', e.name));
+      var km = 0; metas.forEach(function (m) { km += +m.km || 0; });
+      t.appendChild(el('span', 'lv-s', (e.status === 'running' ? '● Live · mulai ' + fmtDT(e.startedAt) : '⏱ Terjadwal ' + fmtDT(e.startAt)) + ' · ' + (metas.length ? 'rute ' + km.toFixed(1) + ' km' : 'tanpa rute')));
+      h.appendChild(t);
+      var ln = el('a', 'lv-ln', '🔗'); ln.href = evLink(e.id); ln.title = 'Salin link event ini';
+      ln.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); copyText(evLink(e.id), 'Link disalin'); });
+      h.appendChild(ln);
+      h.addEventListener('click', function () { toggleLiveEvent(e.id); });
+      h.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleLiveEvent(e.id); } });
+      card.appendChild(h);
+      if (open) { var body = el('div', 'lv-b'); body.appendChild(eventDetailEl(e.id, e.name, metas)); card.appendChild(body); }
+      box.appendChild(card);
+    });
+  }
+  function renderRouteBar() {
+    var bar = $('routebar'); if (!bar) return;
+    var id = viewing || selEventId;
+    var ev = viewing ? eventList.filter(function (q) { return q.id === viewing; })[0] : activeList.filter(function (q) { return q.id === id; })[0];
+    var metas = gpxOn ? (viewing ? routeMeta : ((evRoutesMap[id] && evRoutesMap[id].routes) || [])) : [];
+    var show = routeShown && !!ev && !soloId && metas.length > 0;
+    bar.hidden = !show; bar.textContent = '';
+    if (!show) return;
+    var t = el('span', 'rb-t'); t.appendChild(el('span', 'sw')); t.appendChild(document.createTextNode(ev.name)); bar.appendChild(t);
+    metas.forEach(function (m) {
+      var b = el('button', null, '⬇ GPX' + (metas.length > 1 ? ' · ' + (m.name || 'Rute') : '')); b.type = 'button'; b.title = 'Unduh rute sebagai file GPX';
+      b.addEventListener('click', function () { downloadRouteGpx(ev.name, m); });
+      bar.appendChild(b);
+    });
+    var sb = el('button', null, '↗ Bagikan'); sb.type = 'button'; sb.addEventListener('click', function () { shareLink(id, ev.name); }); bar.appendChild(sb);
+    var xb = el('button', null, '✕'); xb.type = 'button'; xb.title = 'Sembunyikan rute'; xb.setAttribute('aria-label', 'Sembunyikan rute');
+    xb.addEventListener('click', function () { setRouteShown(false); renderLiveList(); });
+    bar.appendChild(xb);
+  }
+  function renderArchRoute() {
+    var box = $('arch-route'); if (!box) return;
+    box.textContent = '';
+    if (!viewing) return;
+    var ev = eventList.filter(function (q) { return q.id === viewing; })[0];
+    box.appendChild(eventDetailEl(viewing, ev ? ev.name : 'Event', gpxOn ? routeMeta : []));
+  }
   function renderEvent() {
     var line = $('evline'); line.textContent = '';
     var running = eventInfo && eventInfo.status === 'running';
@@ -2871,7 +3066,8 @@
     syncEditForm();
     if (activeList.length === 0 && lastActiveCount !== 0) $('ev-new').open = true; // belum ada event aktif: form dibuka
     lastActiveCount = activeList.length;
-    var sw = $('ev-sel-wrap'); sw.hidden = activeList.length < 2 || !!viewing;
+    renderLiveList(); renderArchRoute(); renderRouteBar();
+    var sw = $('ev-sel-wrap'); sw.hidden = true; // pilihan event kini lewat daftar event live (#livelist)
     var swSig = activeList.map(function (e) { return e.id + e.name + e.status; }).join('|') + '#' + selEventId;
     if (!sw.hidden && sw.dataset.sig !== swSig) {
       sw.dataset.sig = swSig; var se = $('ev-sel'); se.textContent = '';
@@ -2938,7 +3134,9 @@
         return r;
       });
       routeMeta = d.routes || [];
+      routeShown = true; // mengklik event lalu = menampilkan rutenya
       syncRoutes(gpxOn ? routeMeta : [], gpxOn ? (d.primary || null) : null);
+      routes.forEach(function (rt) { if (rt.segs) drawRoute(rt); });
       stopReplay(); replayT = null; tMin = Infinity; tMax = 0;
       runners.forEach(function (r) {
         if (r.points.length) { tMin = Math.min(tMin, r.points[0].t); tMax = Math.max(tMax, r.points[r.points.length - 1].t); }
@@ -2956,6 +3154,7 @@
     try { history.replaceState(null, '', location.pathname); } catch (e) { /* abaikan */ }
     runners.forEach(eraseRunner);
     runners = []; viewing = null; liveEventId = '__none__'; autoFitDone = false;
+    routeShown = false; routes.forEach(function (rt) { if (rt.layer) map.removeLayer(rt.layer); });
     await loadConfig();
   }
   $('rp-play').addEventListener('click', playReplay);
@@ -3893,7 +4092,14 @@
   loadConfig().then(function () {
     var qe = null;
     try { qe = new URLSearchParams(location.search).get('event'); } catch (e) { /* abaikan */ }
-    if (qe && eventList.some(function (e) { return e.id === qe; })) enterArchive(qe);
+    if (!qe) return;
+    if (eventList.some(function (e) { return e.id === qe; })) enterArchive(qe);
+    else if (activeList.some(function (e) { return e.id === qe; })) { // link event live: pilih event itu dan tampilkan rutenya
+      var changed = qe !== selEventId;
+      selEventId = qe; saveSel(); routeShown = true; pendingRouteFit = true;
+      if (changed) { autoFitDone = false; liveEventId = '__none__'; loadConfig().then(function () { setRouteShown(true); renderLiveList(); }); }
+      else { setRouteShown(true); renderLiveList(); }
+    }
   });
   schedule();
   // Config biasa dimuat ulang hanya saat versinya naik (lihat pollLive). Cadangan tiap 10 menit (mis. token admin kedaluwarsa).
