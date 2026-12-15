@@ -1675,7 +1675,7 @@
   })();
   // ---- Ikuti rute: tamu menyisiri rute dengan GPS perangkat (cek rute dengan kendaraan / jemput runner bermasalah). Lokasi tidak dikirim ke server. ----
   var NAV_OK = 60, NAV_NEAR = 250;
-  var nv = { rev: false, vote: 0, lastU: null, manualDir: false, said: {}, voice: false, tmark: null, tkey: null, on: false, watch: null, rt: null, me: null, acc: 0, spd: null, hdg: null, follow: true, first: true, marker: null, circle: null, line: null, sel: null, wl: null, hooked: false, rows: {}, order: '', open: false };
+  var nv = { moved: 0, locked: false, firstRemain: null, hs: 0, hn: 0, rev: false, vote: 0, lastU: null, manualDir: false, said: {}, voice: false, tmark: null, tkey: null, on: false, watch: null, rt: null, me: null, acc: 0, spd: null, hdg: null, follow: true, first: true, marker: null, circle: null, line: null, sel: null, wl: null, hooked: false, rows: {}, order: '', open: false };
   function fmtDist(m) { m = Math.abs(m); return m < 100 ? Math.round(m) + ' m' : m < 1000 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' km'; }
   function gmapsTo(lat, lon) { return 'https://www.google.com/maps/dir/?api=1&destination=' + lat.toFixed(6) + ',' + lon.toFixed(6) + '&travelmode=driving'; }
   function navWake() {
@@ -1691,6 +1691,7 @@
     stopRoutePlay(); stopNavWatch();
     nv.on = true; nv.rt = rt; nv.follow = true; nv.first = true; nv.me = null; nv.sel = null; nv.hdg = null; nv.open = false;
     nv.rev = false; nv.vote = 0; nv.lastU = null; nv.manualDir = false; nv.said = {}; nv.tkey = null; navDirUI();
+    nv.moved = 0; nv.locked = false; nv.firstRemain = null; nv.hs = 0; nv.hn = 0;
     try { nv.voice = localStorage.getItem('ltm.navvoice.v1') === '1' && 'speechSynthesis' in window; } catch (e) { nv.voice = false; }
     navVoiceUI(); $('nv-g1').textContent = 'Menunggu posisi…'; $('nv-g2').textContent = ''; navSetArrow(0);
     autoFit = false;
@@ -1735,6 +1736,8 @@
     var h = (c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 0.8) ? c.heading : null;
     if (h == null && nv.me && hav(nv.me, now) > 8) h = rplBearing(nv.me.lat, nv.me.lon, now.lat, now.lon);
     if (h != null) nv.hdg = h;
+    if (nv.me) { var dm = hav(nv.me, now); if (dm > 3) nv.moved += dm; }
+    if (nv.moved >= 40) nv.locked = true; // sudah bergerak: posisi di rute kini mengikuti riwayat, bukan titik terdekat saja
     nv.me = now;
     if (!nv.marker) {
       nv.circle = L.circle(ll, { radius: nv.acc, color: '#2f7bff', weight: 1, opacity: .6, fillColor: '#2f7bff', fillOpacity: .12, interactive: false }).addTo(map);
@@ -1811,11 +1814,47 @@
     else nv.manualDir = true;
     if (nv.me) navRender();
   }
+  // Proyeksi posisi ke rute yang tahan terhadap rute loop / pergi-pulang (jalan yang sama dilewati dua kali) dan titik mulai di mana saja:
+  // kandidat = bagian rute yang sama dekatnya (selisih <= 25 m) tetapi berjauhan di sepanjang rute (> 150 m).
+  // Sebelum bergerak: arah gerak (bila ada) lalu bagian paling awal; setelah bergerak >= 40 m: yang paling dekat dengan posisi sebelumnya.
+  function navProject(rt, lat, lon) {
+    var f = routeIndex(rt), k = Math.cos(lat * Math.PI / 180), M = 111320, n = f.pts.length - 1, i, D = new Array(n), T = new Array(n), best = Infinity;
+    for (i = 0; i < n; i++) {
+      var ax = (f.pts[i][1] - lon) * k * M, ay = (f.pts[i][0] - lat) * M, bx = (f.pts[i + 1][1] - lon) * k * M, by = (f.pts[i + 1][0] - lat) * M;
+      var dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0, px = ax + t * dx, py = ay + t * dy, d2 = px * px + py * py;
+      D[i] = d2; T[i] = t; if (d2 < best) best = d2;
+    }
+    var dmin = Math.sqrt(best), lim = (dmin + 25) * (dmin + 25), cl = [], last = null;
+    for (i = 0; i < n; i++) {
+      if (D[i] > lim) continue;
+      var a = f.cum[i] + T[i] * (f.cum[i + 1] - f.cum[i]);
+      if (!last || a - last.hi > 150) { last = { d: Math.sqrt(D[i]), along: a, i: i, t: T[i], hi: a }; cl.push(last); }
+      else { last.hi = a; if (Math.sqrt(D[i]) < last.d) { last.d = Math.sqrt(D[i]); last.along = a; last.i = i; last.t = T[i]; } }
+    }
+    cl.forEach(function (c) { var A = f.pts[c.i], B = f.pts[c.i + 1]; c.lat = A[0] + (B[0] - A[0]) * c.t; c.lon = A[1] + (B[1] - A[1]) * c.t; c.brg = rplBearing(A[0], A[1], B[0], B[1]); });
+    var pick = cl[0], c;
+    cl.forEach(function (x) { if (x.d < pick.d - 25) pick = x; });
+    if (cl.length > 1) {
+      if (nv.locked && nv.lastU != null) { pick = cl.reduce(function (a, b) { return Math.abs(b.along - nv.lastU) < Math.abs(a.along - nv.lastU) ? b : a; }); }
+      else if (nv.hdg != null && nv.moved > 5) { pick = cl.reduce(function (a, b) { var da = Math.abs(((nv.hdg - a.brg + 540) % 360) - 180), db = Math.abs(((nv.hdg - b.brg + 540) % 360) - 180); return db < da ? b : a; }); }
+      else pick = cl.reduce(function (a, b) { return b.along < a.along ? b : a; }); // belum bergerak: bagian paling awal (start rute loop)
+    }
+    var scale = rt.km > 0 && f.total > 0 ? (rt.km * 1000) / f.total : 1;
+    return { along: pick.along * scale, off: pick.d, total: rt.km > 0 ? rt.km * 1000 : f.total, lat: pick.lat, lon: pick.lon, brg: pick.brg, amb: cl.length > 1 };
+  }
   function navGuide(pr, off) {
     var rt = nv.rt, f = routeIndex(rt), scale = rt.km > 0 && f.total > 0 ? (rt.km * 1000) / f.total : 1;
     var g = $('nv-guide'), g1 = $('nv-g1'), g2 = $('nv-g2');
     // arah gerak: bila bergerak melawan urutan GPX beberapa kali berturut-turut, balik arah otomatis
     var fwdU = pr.along / scale;
+    if (off <= NAV_NEAR && !nv.manualDir && nv.hdg != null && nv.moved >= 10 && pr.brg != null) { // arah gerak GPS vs arah rute di titik ini
+      var dd = Math.abs(((nv.hdg - pr.brg + 540) % 360) - 180), sgn = dd > 110 ? -1 : dd < 70 ? 1 : 0;
+      if (sgn === 0) nv.hn = 0;
+      else {
+        if (nv.hs === sgn) nv.hn++; else { nv.hs = sgn; nv.hn = 1; }
+        if (nv.hn >= 2 && (sgn < 0) !== nv.rev) { nv.hn = 0; navSetRev(sgn < 0, true); return; }
+      }
+    }
     if (off <= NAV_NEAR) {
       if (nv.lastU == null) nv.lastU = fwdU;
       else if (Math.abs(fwdU - nv.lastU) >= 15) {
@@ -1838,19 +1877,23 @@
     if (nv.said.off) { nv.said.off = 0; navSpeak('Kembali di jalur'); }
     var turns = navTurns(rt, nv.rev), idx = -1, i;
     for (i = 0; i < turns.length; i++) if (turns[i].s > u + 8) { idx = i; break; }
+    if (nv.firstRemain == null) nv.firstRemain = remain;
     if (remain <= 40) {
-      navSetArrow(0); g1.textContent = '🏁 Tiba di ' + (nv.rev ? 'ujung rute' : 'finish'); g2.textContent = '';
-      if (!nv.said.fin) { nv.said.fin = 1; navSpeak('Tiba di finish'); }
+      navSetArrow(0);
+      if (nv.firstRemain > 80 || nv.moved >= 150) { // tiba hanya bila memang menempuh rute, bukan baru mulai di ujung/garis finish
+        g1.textContent = '🏁 Tiba di ' + (nv.rev ? 'ujung rute' : 'finish'); g2.textContent = '';
+        if (!nv.said.fin) { nv.said.fin = 1; navSpeak('Tiba di finish'); }
+      } else { g1.textContent = '📍 Kamu di ujung rute'; g2.textContent = 'Tekan ⇄ kalau ingin menyusuri dari sini ke arah sebaliknya'; }
       if (nv.tmark) { map.removeLayer(nv.tmark); nv.tmark = null; nv.tkey = null; }
       return;
     }
-    var t = idx >= 0 ? turns[idx] : null, dT = t ? (t.s - u) * scale : Infinity;
+    var t = idx >= 0 ? turns[idx] : null, dT = t ? (t.s - u) * scale : Infinity, st = u <= 40 ? '📍 Titik ' + (nv.rev ? 'ujung GPX' : 'start') + ' · ' : '';
     if (t && dT < remain - 15) {
       var aa = Math.max(-180, Math.min(180, t.a));
       navSetArrow(aa);
       g1.textContent = turnLabel(t.a) + ' · ' + fmtDist(dT);
       var nx = turns[idx + 1];
-      g2.textContent = (nx && nx.s - t.s < 3000 ? 'Lalu ' + turnLabel(nx.a).toLowerCase() + ' ' + fmtDist((nx.s - t.s) * scale) + ' kemudian · ' : '') + 'Sisa ' + fmtDist(remain) + ' ke ' + (nv.rev ? 'ujung' : 'finish');
+      g2.textContent = st + (nx && nx.s - t.s < 3000 ? 'Lalu ' + turnLabel(nx.a).toLowerCase() + ' ' + fmtDist((nx.s - t.s) * scale) + ' kemudian · ' : '') + 'Sisa ' + fmtDist(remain) + ' ke ' + (nv.rev ? 'ujung' : 'finish');
       var tk = (nv.rev ? 'R' : 'F') + idx;
       if (dT <= 320 && !nv.said[tk + 'a']) { nv.said[tk + 'a'] = 1; navSpeak(Math.max(50, Math.round(dT / 50) * 50) + ' meter lagi, ' + turnLabel(t.a).toLowerCase()); }
       if (dT <= 60 && !nv.said[tk + 'b']) { nv.said[tk + 'b'] = 1; navSpeak(turnLabel(t.a)); }
@@ -1859,7 +1902,7 @@
         nv.tmark = L.marker([t.lat, t.lon], { icon: L.divIcon({ className: 'nvt', html: '<div class="nvt-i"><svg viewBox="0 0 48 48" style="transform:rotate(' + Math.round(aa) + 'deg)"><path d="M24 4 L40 24 H29 V44 H19 V24 H8 Z"/></svg></div>', iconSize: [26, 26], iconAnchor: [13, 13] }), interactive: false, keyboard: false, zIndexOffset: 5500 }).addTo(map);
       }
     } else {
-      navSetArrow(0); g1.textContent = 'Lurus · ' + fmtDist(remain); g2.textContent = 'Tidak ada belokan sampai ' + (nv.rev ? 'ujung rute' : 'finish');
+      navSetArrow(0); g1.textContent = 'Lurus · ' + fmtDist(remain); g2.textContent = st + 'Tidak ada belokan sampai ' + (nv.rev ? 'ujung rute' : 'finish');
       if (nv.tmark) { map.removeLayer(nv.tmark); nv.tmark = null; nv.tkey = null; }
     }
   }
@@ -1890,7 +1933,7 @@
       if (!again) { stopNav(); return; }
       nv.rt = again; runners.forEach(function (r) { r.navKey = null; });
     }
-    var pr = progressOn(nv.rt, nv.me.lat, nv.me.lon), tot = pr.total;
+    var pr = navProject(nv.rt, nv.me.lat, nv.me.lon), tot = pr.total;
     $('nv-pos').textContent = (pr.along / 1000).toFixed(2); $('nv-tot').textContent = (tot / 1000).toFixed(2);
     $('nv-left').textContent = fmtDist(Math.max(0, tot - pr.along));
     $('nv-spd').textContent = nv.spd == null ? '–' : String(Math.round(nv.spd)); $('nv-acc').textContent = String(Math.round(nv.acc));
