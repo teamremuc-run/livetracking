@@ -313,6 +313,52 @@
   #routeplay button { min-height: 36px; min-width: 36px; }
   #routeplay input[type=range] { flex: 1; min-width: 0; }
   #routeplay select { flex: 0 1 auto; min-width: 0; max-width: 42%; min-height: 30px; padding: 2px 6px; font-size: 12px; text-overflow: ellipsis; }
+  /* Ikuti rute (navigasi GPS tamu) */
+  #navpanel { position: fixed; left: 50%; transform: translateX(-50%); top: calc(14px + env(safe-area-inset-top, 0px)); z-index: 1150; width: min(460px, calc(100vw - 20px)); display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 26px rgba(0,0,0,.35); }
+  #navpanel[hidden], body.menu-open #navpanel, body.tv #navpanel, body.picking #navpanel { display: none; }
+  #navpanel .nv-row { display: flex; align-items: center; gap: 8px; }
+  #navpanel .nv-head .nv-t { flex: 1; min-width: 0; font-weight: 700; font-size: 13px; }
+  #navpanel .nv-head select { max-width: 45%; min-height: 30px; padding: 2px 6px; font-size: 12px; }
+  #navpanel button { min-height: 34px; min-width: 34px; }
+  #nv-center.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  #navpanel .nv-guide { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 12px; background: var(--line-soft); border: 1px solid var(--line); }
+  #navpanel .nv-guide.off { border-color: var(--bad); }
+  #navpanel .nv-arr { flex: none; width: 40px; height: 40px; fill: var(--accent); transition: transform .25s ease; }
+  #navpanel .nv-guide.off .nv-arr { fill: var(--bad); }
+  #navpanel .nv-gt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  #navpanel .nv-gt b { font-size: 15px; line-height: 1.15; }
+  #navpanel .nv-gt span { font-size: 11.5px; color: var(--muted); line-height: 1.25; }
+  #nv-voice.on, #nv-dir.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .nvt { background: none; border: 0; }
+  .nvt-i { width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 3px solid #ff2d2d; box-shadow: 0 0 10px #ff2d2d; display: flex; align-items: center; justify-content: center; }
+  .nvt-i svg { width: 14px; height: 14px; fill: #111; }
+  #navpanel .nv-main { justify-content: space-between; align-items: baseline; }
+  #navpanel .nv-km b { font: 700 24px/1 var(--f-num); font-variant-numeric: tabular-nums; }
+  #navpanel .nv-of { font-size: 12px; color: var(--muted); }
+  #navpanel .nv-state { font-size: 12.5px; font-weight: 700; text-align: right; color: var(--muted); }
+  #navpanel .nv-state.ok { color: var(--live); } #navpanel .nv-state.near { color: var(--warn); } #navpanel .nv-state.bad { color: var(--bad); }
+  #navpanel .nv-sub { justify-content: space-between; font-size: 12px; color: var(--muted); }
+  #navpanel .nv-sub b { color: var(--fg); font-variant-numeric: tabular-nums; }
+  #navpanel .nv-back { display: block; font-size: 12.5px; font-weight: 700; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--bad); color: var(--bad); text-decoration: none; text-align: center; }
+  #navpanel .nv-back[hidden], #navpanel .nv-near[hidden], #nv-list[hidden] { display: none; }
+  #navpanel .nv-near { text-align: left; font-size: 12px; line-height: 1.3; padding: 6px 8px; min-height: 36px; white-space: normal; }
+  #navpanel .nv-near.prob { border-color: var(--bad); }
+  #nv-list { display: flex; flex-direction: column; gap: 4px; max-height: 32vh; overflow-y: auto; overscroll-behavior: contain; }
+  .nv-r { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  .nv-r.sel { border-color: var(--accent); background: var(--line-soft); }
+  .nv-r.prob { border-color: var(--bad); }
+  .nv-r .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+  .nv-r .tx { flex: 1; min-width: 0; font-size: 12px; line-height: 1.3; }
+  .nv-r .nm { display: block; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nv-r .ds { display: block; color: var(--muted); font-size: 11px; }
+  .nv-r .ds .pr { color: var(--bad); font-weight: 700; }
+  .nv-r a { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 36px; border: 1px solid var(--line); border-radius: 8px; color: var(--fg); text-decoration: none; font-size: 15px; }
+  #navpanel .nv-note { font-size: 10px; color: var(--muted); }
+  .nvm { background: none; border: 0; }
+  .nvm-d { position: absolute; left: 9px; top: 9px; width: 16px; height: 16px; border-radius: 50%; background: #2f7bff; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(47,123,255,.45), 0 2px 8px rgba(0,0,0,.5); }
+  .nvm-a { position: absolute; inset: 0; transition: transform .3s linear; }
+  .nvm-a b { position: absolute; left: 11px; top: -4px; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 11px solid #2f7bff; filter: drop-shadow(0 0 2px #fff); }
+  .nvm-a.no { display: none; }
   #rplcount { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1300; pointer-events: none; text-align: center; font: 900 clamp(88px, 22vw, 168px)/1 var(--f-num); color: #fff; letter-spacing: .02em; text-shadow: 0 0 18px #ff2d2d, 0 0 42px #ff2d2d, 0 4px 14px rgba(0,0,0,.7); }
   #rplcount[hidden] { display: none; }
   #rplcount.go { color: #ff4d4d; text-shadow: 0 0 22px #fff, 0 0 46px #ff2d2d, 0 4px 14px rgba(0,0,0,.7); }
@@ -345,6 +391,8 @@
     #routebar .rb-a { flex-wrap: wrap; justify-content: flex-end; }
     #routebar button .lbl { display: none; }
     #routeplay { top: calc(110px + env(safe-area-inset-top, 0px)); left: 10px; right: 10px; transform: none; width: auto; }
+    #navpanel { top: calc(110px + env(safe-area-inset-top, 0px)); left: 10px; right: 10px; transform: none; width: auto; }
+    #nv-list { max-height: 24vh; }
     #routebar button .lbl-m { display: none; }
     #routeplay .rpl-leftw { display: none; }
     #routeplay .rpl-info { flex-wrap: wrap; row-gap: 4px; }
@@ -751,6 +799,29 @@
   </div>
   <button id="toggle" type="button" title="Buka / tutup menu" aria-expanded="false">☰ Menu</button>
   <div id="routebar" hidden></div>
+  <div id="navpanel" hidden role="group" aria-label="Ikuti rute">
+    <div class="nv-row nv-head">
+      <span class="nv-t">🧭 Navigasi rute</span>
+      <select id="nv-route" hidden title="Pilih rute"></select>
+      <button id="nv-center" type="button" class="on" aria-pressed="true" title="Kamera mengikuti posisiku" aria-label="Kamera mengikuti posisiku">⌖</button>
+      <button id="nv-close" type="button" aria-label="Berhenti mengikuti rute" title="Berhenti">✕</button>
+    </div>
+    <div id="nv-guide" class="nv-guide">
+      <svg id="nv-arr" class="nv-arr" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 L40 24 H29 V44 H19 V24 H8 Z"/></svg>
+      <div class="nv-gt"><b id="nv-g1">Menunggu posisi…</b><span id="nv-g2"></span></div>
+      <button id="nv-dir" type="button" title="Balik arah (searah / berlawanan urutan GPX)" aria-label="Balik arah">⇄</button>
+      <button id="nv-voice" type="button" title="Petunjuk suara" aria-label="Petunjuk suara" aria-pressed="false">🔇</button>
+    </div>
+    <div class="nv-row nv-main">
+      <div class="nv-km"><b id="nv-pos">–</b> <span class="nv-of">/ <span id="nv-tot">–</span> km</span></div>
+      <div id="nv-state" class="nv-state">Mencari sinyal GPS…</div>
+    </div>
+    <div class="nv-row nv-sub"><span>Sisa <b id="nv-left">–</b></span><span><b id="nv-spd">–</b> km/j</span><span>GPS ±<b id="nv-acc">–</b> m</span></div>
+    <a id="nv-back" class="nv-back" target="_blank" rel="noopener" hidden>↗ Buka arah ke jalur terdekat di Google Maps</a>
+    <button id="nv-near" type="button" class="nv-near" hidden aria-expanded="false"></button>
+    <div id="nv-list" hidden></div>
+    <div class="nv-note">Lokasimu hanya diproses di perangkat ini dan tidak dikirim ke server.</div>
+  </div>
   <div id="rplcount" hidden aria-live="assertive"></div>
   <div id="routeplay" hidden role="group" aria-label="Putar rute">
     <div class="rpl-row">
@@ -1417,7 +1488,7 @@
       if (!rt.segs) return;
       if (routeShown) drawRoute(rt); else if (rt.layer) { map.removeLayer(rt.layer); }
     });
-    if (routeShown) { if (!fitRoutes()) pendingRouteFit = true; } else { pendingRouteFit = false; stopRoutePlay(); }
+    if (routeShown) { if (!fitRoutes()) pendingRouteFit = true; } else { pendingRouteFit = false; stopRoutePlay(); stopNav(); }
     renderRouteBar();
   }
 
@@ -1549,6 +1620,7 @@
     }
   }
   function startRoutePlay() {
+    stopNav();
     if (!routeShown) setRouteShown(true);
     var list = rplList(), rt = (rpl.rt && list.filter(function (x) { return x.id === rpl.rt.id; })[0]) || primaryRoute() || list[0];
     if (!rt || !rplInit(rt)) { toast('Rute belum selesai dimuat, coba lagi sebentar lagi'); return; }
@@ -1601,6 +1673,278 @@
     box.addEventListener('pointerup', function () { drag = false; });
     box.addEventListener('pointercancel', function () { drag = false; });
   })();
+  // ---- Ikuti rute: tamu menyisiri rute dengan GPS perangkat (cek rute dengan kendaraan / jemput runner bermasalah). Lokasi tidak dikirim ke server. ----
+  var NAV_OK = 60, NAV_NEAR = 250;
+  var nv = { rev: false, vote: 0, lastU: null, manualDir: false, said: {}, voice: false, tmark: null, tkey: null, on: false, watch: null, rt: null, me: null, acc: 0, spd: null, hdg: null, follow: true, first: true, marker: null, circle: null, line: null, sel: null, wl: null, hooked: false, rows: {}, order: '', open: false };
+  function fmtDist(m) { m = Math.abs(m); return m < 100 ? Math.round(m) + ' m' : m < 1000 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' km'; }
+  function gmapsTo(lat, lon) { return 'https://www.google.com/maps/dir/?api=1&destination=' + lat.toFixed(6) + ',' + lon.toFixed(6) + '&travelmode=driving'; }
+  function navWake() {
+    try { if (navigator.wakeLock && nv.on && !nv.wl) navigator.wakeLock.request('screen').then(function (l) { nv.wl = l; l.addEventListener('release', function () { if (nv.wl === l) nv.wl = null; }); }, function () { /* tidak didukung/ditolak */ }); } catch (e) { /* abaikan */ }
+  }
+  document.addEventListener('visibilitychange', function () { if (nv.on && !document.hidden) navWake(); });
+  function navSetState(txt, cls) { var e = $('nv-state'); e.textContent = txt; e.className = 'nv-state' + (cls ? ' ' + cls : ''); }
+  function startNav() {
+    if (!navigator.geolocation) { toast('Browser ini tidak mendukung lokasi (GPS).'); return; }
+    if (!routeShown) setRouteShown(true);
+    var list = rplList(), rt = (nv.rt && list.filter(function (x) { return x.id === nv.rt.id; })[0]) || primaryRoute() || list[0];
+    if (!rt) { toast('Rute belum selesai dimuat, coba lagi sebentar lagi'); return; }
+    stopRoutePlay(); stopNavWatch();
+    nv.on = true; nv.rt = rt; nv.follow = true; nv.first = true; nv.me = null; nv.sel = null; nv.hdg = null; nv.open = false;
+    nv.rev = false; nv.vote = 0; nv.lastU = null; nv.manualDir = false; nv.said = {}; nv.tkey = null; navDirUI();
+    try { nv.voice = localStorage.getItem('ltm.navvoice.v1') === '1' && 'speechSynthesis' in window; } catch (e) { nv.voice = false; }
+    navVoiceUI(); $('nv-g1').textContent = 'Menunggu posisi…'; $('nv-g2').textContent = ''; navSetArrow(0);
+    autoFit = false;
+    var sel = $('nv-route'); sel.textContent = '';
+    list.forEach(function (x, i) { var o = el('option', null, x.name || 'Rute ' + (i + 1)); o.value = x.id; sel.appendChild(o); });
+    sel.value = rt.id; sel.hidden = list.length < 2;
+    $('nv-center').classList.add('on'); $('nv-center').setAttribute('aria-pressed', 'true');
+    $('nv-list').hidden = true; $('nv-near').hidden = true; $('nv-back').hidden = true;
+    ['nv-pos', 'nv-tot', 'nv-left', 'nv-spd', 'nv-acc'].forEach(function (id) { $(id).textContent = '–'; });
+    navSetState('Mencari sinyal GPS…', '');
+    $('navpanel').hidden = false; setMenu(false);
+    if (!nv.hooked) { nv.hooked = true; map.on('dragstart', function () { if (nv.on && nv.follow) navSetFollow(false); }); }
+    nv.watch = navigator.geolocation.watchPosition(navFix, navErr, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+    navWake();
+  }
+  function stopNavWatch() { if (nv.watch != null) { try { navigator.geolocation.clearWatch(nv.watch); } catch (e) { /* abaikan */ } nv.watch = null; } }
+  function stopNav() {
+    if (!nv.on && !nv.marker) return;
+    nv.on = false; stopNavWatch();
+    [nv.marker, nv.circle, nv.line, nv.tmark].forEach(function (l) { if (l) map.removeLayer(l); });
+    nv.marker = nv.circle = nv.line = nv.tmark = null; nv.tkey = null;
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* abaikan */ } nv.me = null; nv.sel = null; nv.rows = {}; nv.order = '';
+    if (nv.wl) { try { nv.wl.release(); } catch (e) { /* abaikan */ } nv.wl = null; }
+    var pnl = $('navpanel'); if (pnl) pnl.hidden = true;
+    var lst = $('nv-list'); if (lst) lst.textContent = '';
+  }
+  function navSetFollow(v) {
+    nv.follow = !!v;
+    var b = $('nv-center'); b.classList.toggle('on', nv.follow); b.setAttribute('aria-pressed', nv.follow ? 'true' : 'false');
+    if (nv.follow && nv.me) map.panTo([nv.me.lat, nv.me.lon], { animate: true, duration: 0.6 });
+  }
+  function navErr(e) {
+    if (!nv.on) return;
+    if (e && e.code === 1) { toast('Izin lokasi ditolak. Aktifkan izin lokasi untuk situs ini di pengaturan browser, lalu coba lagi.'); stopNav(); return; }
+    navSetState(e && e.code === 2 ? 'Sinyal GPS tidak tersedia' : 'Mencari sinyal GPS…', 'near');
+  }
+  function navFix(pos) {
+    if (!nv.on) return;
+    var c = pos.coords, ll = [c.latitude, c.longitude], now = { lat: c.latitude, lon: c.longitude };
+    nv.acc = c.accuracy || 0;
+    nv.spd = (c.speed != null && !isNaN(c.speed)) ? c.speed * 3.6 : null;
+    var h = (c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 0.8) ? c.heading : null;
+    if (h == null && nv.me && hav(nv.me, now) > 8) h = rplBearing(nv.me.lat, nv.me.lon, now.lat, now.lon);
+    if (h != null) nv.hdg = h;
+    nv.me = now;
+    if (!nv.marker) {
+      nv.circle = L.circle(ll, { radius: nv.acc, color: '#2f7bff', weight: 1, opacity: .6, fillColor: '#2f7bff', fillOpacity: .12, interactive: false }).addTo(map);
+      nv.marker = L.marker(ll, { icon: L.divIcon({ className: 'nvm', html: '<div class="nvm-a no"><b></b></div><div class="nvm-d"></div>', iconSize: [34, 34], iconAnchor: [17, 17] }), interactive: false, keyboard: false, zIndexOffset: 6000 }).addTo(map);
+    } else { nv.marker.setLatLng(ll); nv.circle.setLatLng(ll); nv.circle.setRadius(nv.acc); }
+    var ar = nv.marker.getElement() && nv.marker.getElement().querySelector('.nvm-a');
+    if (ar) { ar.classList.toggle('no', nv.hdg == null); if (nv.hdg != null) ar.style.transform = 'rotate(' + Math.round(nv.hdg) + 'deg)'; }
+    if (nv.first) { nv.first = false; map.setView(ll, Math.max(map.getZoom(), 16), { animate: true }); }
+    else if (nv.follow) map.panTo(ll, { animate: true, duration: 0.9, easeLinearity: 1, noMoveStart: true });
+    navRender();
+  }
+  $('nv-close').addEventListener('click', stopNav);
+  $('nv-center').addEventListener('click', function () { navSetFollow(!nv.follow); });
+  $('nv-near').addEventListener('click', function () { nv.open = !nv.open; this.setAttribute('aria-expanded', nv.open ? 'true' : 'false'); $('nv-list').hidden = !nv.open; });
+  $('nv-route').addEventListener('change', function () {
+    var rt = routes.filter(function (x) { return x.id === this.value; }, this)[0];
+    if (rt) { nv.rt = rt; nv.lastU = null; nv.vote = 0; nv.said = {}; nv.tkey = null; navRender(); }
+  });
+  function navVoiceUI() { var b = $('nv-voice'); b.classList.toggle('on', nv.voice); b.setAttribute('aria-pressed', nv.voice ? 'true' : 'false'); b.textContent = nv.voice ? '🔊' : '🔇'; }
+  $('nv-dir').addEventListener('click', function () { navSetRev(!nv.rev, false); });
+  $('nv-voice').addEventListener('click', function () {
+    nv.voice = !nv.voice;
+    if (nv.voice && !('speechSynthesis' in window)) { toast('Browser ini tidak mendukung suara'); nv.voice = false; }
+    try { localStorage.setItem('ltm.navvoice.v1', nv.voice ? '1' : '0'); } catch (e) { /* abaikan */ }
+    navVoiceUI();
+    if (nv.voice) navSpeak('Petunjuk suara aktif'); else { try { window.speechSynthesis.cancel(); } catch (e) { /* abaikan */ } }
+  });
+  // ---- Petunjuk belok dari bentuk garis GPX: rute disampel tiap 10 m, belokan = perubahan arah >= 35 derajat dalam jendela +-30 m ----
+  var COMPASS = ['utara', 'timur laut', 'timur', 'tenggara', 'selatan', 'barat daya', 'barat', 'barat laut'];
+  function compass(b) { return COMPASS[Math.round(((b % 360) + 360) % 360 / 45) % 8]; }
+  function turnLabel(a) {
+    var ab = Math.abs(a), side = a < 0 ? 'kiri' : 'kanan';
+    if (ab >= 160) return 'Putar balik';
+    if (ab >= 120) return 'Belok tajam ' + side;
+    if (ab >= 60) return 'Belok ' + side;
+    return 'Serong ' + side;
+  }
+  function navTurns(rt, rev) {
+    var key = rev ? '_turnsR' : '_turnsF';
+    if (rt[key]) return rt[key];
+    var f = routeIndex(rt), STEP = 10, W = 3, MIN = 35, out = [];
+    rt[key] = out;
+    if (!(f.total > 6 * STEP)) return out;
+    var S = [], j = 0, n = Math.floor(f.total / STEP) + 1, k;
+    for (k = 0; k < n; k++) {
+      var d = k * STEP; while (j < f.cum.length - 2 && f.cum[j + 1] < d) j++;
+      var sg = f.cum[j + 1] - f.cum[j], u = sg > 0 ? Math.max(0, Math.min(1, (d - f.cum[j]) / sg)) : 0;
+      S.push([f.pts[j][0] + (f.pts[j + 1][0] - f.pts[j][0]) * u, f.pts[j][1] + (f.pts[j + 1][1] - f.pts[j][1]) * u]);
+    }
+    if (rev) S.reverse();
+    function brg(a, b) { return rplBearing(a[0], a[1], b[0], b[1]); }
+    function dlt(h1, h2) { return ((h2 - h1 + 540) % 360) - 180; }
+    var ang = [], i;
+    for (i = 0; i < S.length; i++) ang.push(i < W || i >= S.length - W ? 0 : dlt(brg(S[i - W], S[i]), brg(S[i], S[i + W])));
+    i = W;
+    while (i < S.length - W) {
+      if (Math.abs(ang[i]) < 25) { i++; continue; }
+      var sign = ang[i] < 0 ? -1 : 1, a0 = i, peak = i;
+      while (i < S.length - W && Math.abs(ang[i]) >= 25 && (ang[i] < 0 ? -1 : 1) === sign) { if (Math.abs(ang[i]) > Math.abs(ang[peak])) peak = i; i++; }
+      var a1 = i - 1, total = dlt(brg(S[Math.max(0, a0 - W)], S[a0]), brg(S[a1], S[Math.min(S.length - 1, a1 + W)]));
+      if (Math.abs(total) >= MIN) out.push({ s: peak * STEP, a: total, lat: S[peak][0], lon: S[peak][1] });
+    }
+    return out;
+  }
+  function navSpeak(txt) {
+    if (!nv.voice || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
+    try { var u = new SpeechSynthesisUtterance(txt); u.lang = 'id-ID'; u.rate = 1; window.speechSynthesis.cancel(); window.speechSynthesis.speak(u); } catch (e) { /* abaikan */ }
+  }
+  function navSetArrow(deg) { $('nv-arr').style.transform = 'rotate(' + Math.round(deg) + 'deg)'; }
+  function navDirUI() { var b = $('nv-dir'); b.classList.toggle('on', nv.rev); b.setAttribute('aria-pressed', nv.rev ? 'true' : 'false'); }
+  function navSetRev(v, auto) {
+    nv.rev = !!v; nv.vote = 0; nv.said = {}; nv.tkey = null; navDirUI();
+    if (auto) toast('Arah dibalik: kamu bergerak ' + (nv.rev ? 'berlawanan' : 'searah') + ' urutan GPX');
+    else nv.manualDir = true;
+    if (nv.me) navRender();
+  }
+  function navGuide(pr, off) {
+    var rt = nv.rt, f = routeIndex(rt), scale = rt.km > 0 && f.total > 0 ? (rt.km * 1000) / f.total : 1;
+    var g = $('nv-guide'), g1 = $('nv-g1'), g2 = $('nv-g2');
+    // arah gerak: bila bergerak melawan urutan GPX beberapa kali berturut-turut, balik arah otomatis
+    var fwdU = pr.along / scale;
+    if (off <= NAV_NEAR) {
+      if (nv.lastU == null) nv.lastU = fwdU;
+      else if (Math.abs(fwdU - nv.lastU) >= 15) {
+        if (Math.abs(fwdU - nv.lastU) < f.total * 0.4) nv.vote = Math.max(-4, Math.min(4, nv.vote + (fwdU > nv.lastU ? 1 : -1)));
+        nv.lastU = fwdU;
+        if (!nv.manualDir) { if (nv.vote <= -3 && !nv.rev) { navSetRev(true, true); return; } if (nv.vote >= 3 && nv.rev) { navSetRev(false, true); return; } }
+      }
+    }
+    var u = nv.rev ? f.total - fwdU : fwdU, remain = Math.max(0, f.total - u) * scale;
+    g.classList.toggle('off', off > NAV_NEAR);
+    if (off > NAV_NEAR) {
+      var rel = rplBearing(nv.me.lat, nv.me.lon, pr.lat, pr.lon), hasH = nv.hdg != null, side = ((rel - (nv.hdg || 0) + 540) % 360) - 180;
+      navSetArrow(hasH ? rel - nv.hdg : rel);
+      g1.textContent = 'Kembali ke rute · ' + fmtDist(off);
+      g2.textContent = hasH ? 'Jalur ada di sisi ' + (side < 0 ? 'kiri' : 'kanan') + ' (arah ' + compass(rel) + ')' : 'Jalur terdekat ke arah ' + compass(rel);
+      if (!nv.said.off) { nv.said.off = 1; navSpeak('Anda keluar dari rute'); }
+      if (nv.tmark) { map.removeLayer(nv.tmark); nv.tmark = null; nv.tkey = null; }
+      return;
+    }
+    if (nv.said.off) { nv.said.off = 0; navSpeak('Kembali di jalur'); }
+    var turns = navTurns(rt, nv.rev), idx = -1, i;
+    for (i = 0; i < turns.length; i++) if (turns[i].s > u + 8) { idx = i; break; }
+    if (remain <= 40) {
+      navSetArrow(0); g1.textContent = '🏁 Tiba di ' + (nv.rev ? 'ujung rute' : 'finish'); g2.textContent = '';
+      if (!nv.said.fin) { nv.said.fin = 1; navSpeak('Tiba di finish'); }
+      if (nv.tmark) { map.removeLayer(nv.tmark); nv.tmark = null; nv.tkey = null; }
+      return;
+    }
+    var t = idx >= 0 ? turns[idx] : null, dT = t ? (t.s - u) * scale : Infinity;
+    if (t && dT < remain - 15) {
+      var aa = Math.max(-180, Math.min(180, t.a));
+      navSetArrow(aa);
+      g1.textContent = turnLabel(t.a) + ' · ' + fmtDist(dT);
+      var nx = turns[idx + 1];
+      g2.textContent = (nx && nx.s - t.s < 3000 ? 'Lalu ' + turnLabel(nx.a).toLowerCase() + ' ' + fmtDist((nx.s - t.s) * scale) + ' kemudian · ' : '') + 'Sisa ' + fmtDist(remain) + ' ke ' + (nv.rev ? 'ujung' : 'finish');
+      var tk = (nv.rev ? 'R' : 'F') + idx;
+      if (dT <= 320 && !nv.said[tk + 'a']) { nv.said[tk + 'a'] = 1; navSpeak(Math.max(50, Math.round(dT / 50) * 50) + ' meter lagi, ' + turnLabel(t.a).toLowerCase()); }
+      if (dT <= 60 && !nv.said[tk + 'b']) { nv.said[tk + 'b'] = 1; navSpeak(turnLabel(t.a)); }
+      if (nv.tkey !== tk) {
+        nv.tkey = tk; if (nv.tmark) map.removeLayer(nv.tmark);
+        nv.tmark = L.marker([t.lat, t.lon], { icon: L.divIcon({ className: 'nvt', html: '<div class="nvt-i"><svg viewBox="0 0 48 48" style="transform:rotate(' + Math.round(aa) + 'deg)"><path d="M24 4 L40 24 H29 V44 H19 V24 H8 Z"/></svg></div>', iconSize: [26, 26], iconAnchor: [13, 13] }), interactive: false, keyboard: false, zIndexOffset: 5500 }).addTo(map);
+      }
+    } else {
+      navSetArrow(0); g1.textContent = 'Lurus · ' + fmtDist(remain); g2.textContent = 'Tidak ada belokan sampai ' + (nv.rev ? 'ujung rute' : 'finish');
+      if (nv.tmark) { map.removeLayer(nv.tmark); nv.tmark = null; nv.tkey = null; }
+    }
+  }
+  function navRunners(myAlong) {
+    var out = [];
+    runners.forEach(function (r) {
+      var last = lastOf(r); if (!last || last.lat == null) return;
+      var key = last.lat + ',' + last.lon + '|' + nv.rt.id;
+      if (r.navKey !== key) { r.navKey = key; r.navPr = progressOn(nv.rt, last.lat, last.lon); }
+      var pr = r.navPr, onRt = pr.off <= ROUTE_OFF;
+      out.push({ r: r, last: last, pr: pr, onRt: onRt, prob: isStale(r) || r.status === 'error' || pr.off > 400, straight: hav(nv.me, last), diff: pr.along - myAlong });
+    });
+    out.sort(function (a, b) { return (b.prob - a.prob) || (a.straight - b.straight); });
+    return out;
+  }
+  function navRowText(it) {
+    var r = it.r, t = [];
+    if (it.onRt) t.push(fmtDist(it.diff) + (it.diff >= 0 ? ' di depan' : ' di belakang') + ' lewat rute');
+    else t.push('di luar rute ' + fmtDist(it.pr.off));
+    t.push('garis lurus ' + fmtDist(it.straight));
+    var age = lastAge(r);
+    return { main: t.join(' · '), flag: isStale(r) ? '⚠ diam ' + fmtGap(age) : r.status === 'error' ? '⚠ error' : (it.pr.off > 400 ? '⚠ keluar jalur' : (r.status === 'ended' ? 'selesai' : ago(it.last.t))) };
+  }
+  function navRender() {
+    if (!nv.on || !nv.me) return;
+    if (routes.indexOf(nv.rt) < 0) { // rute dimuat ulang: ambil objek barunya
+      var again = routes.filter(function (x) { return x.id === nv.rt.id && x.segs; })[0] || primaryRoute();
+      if (!again) { stopNav(); return; }
+      nv.rt = again; runners.forEach(function (r) { r.navKey = null; });
+    }
+    var pr = progressOn(nv.rt, nv.me.lat, nv.me.lon), tot = pr.total;
+    $('nv-pos').textContent = (pr.along / 1000).toFixed(2); $('nv-tot').textContent = (tot / 1000).toFixed(2);
+    $('nv-left').textContent = fmtDist(Math.max(0, tot - pr.along));
+    $('nv-spd').textContent = nv.spd == null ? '–' : String(Math.round(nv.spd)); $('nv-acc').textContent = String(Math.round(nv.acc));
+    var off = pr.off;
+    if (off <= NAV_OK) navSetState('✓ Di jalur', 'ok');
+    else if (off <= NAV_NEAR) navSetState('Dekat rute · ' + fmtDist(off), 'near');
+    else navSetState('⚠ Di luar rute · ' + fmtDist(off), 'bad');
+    navGuide(pr, off);
+    var back = $('nv-back'); back.hidden = off <= NAV_NEAR; if (!back.hidden) back.href = gmapsTo(pr.lat, pr.lon);
+    var items = navRunners(pr.along), near = $('nv-near');
+    near.hidden = !items.length;
+    if (items.length) {
+      var probs = items.filter(function (x) { return x.prob; }).length, it0 = items[0], tx = navRowText(it0);
+      near.classList.toggle('prob', probs > 0);
+      near.textContent = (probs ? '⚠ ' + probs + ' runner bermasalah · ' : '👥 ' + items.length + ' runner · ') + (probs ? 'teratas: ' : 'terdekat: ') + it0.r.name + ' · ' + fmtDist(it0.straight) + ' ' + (it0.onRt ? (it0.diff >= 0 ? 'di depan' : 'di belakang') : '') + (nv.open ? '' : '  ▾');
+      navUpdateRows(items);
+    }
+    if (nv.sel) {
+      var si = items.filter(function (x) { return x.r.id === nv.sel; })[0];
+      if (!si) { nv.sel = null; }
+      else {
+        var pts = [[nv.me.lat, nv.me.lon], [si.last.lat, si.last.lon]];
+        if (!nv.line) nv.line = L.polyline(pts, { color: '#2f7bff', weight: 3, opacity: .95, interactive: false }).addTo(map); else nv.line.setLatLngs(pts);
+      }
+    }
+    if (!nv.sel && nv.line) { map.removeLayer(nv.line); nv.line = null; }
+  }
+  function navUpdateRows(items) {
+    var box = $('nv-list'), ids = items.map(function (x) { return x.r.id; }), order = ids.join(',');
+    Object.keys(nv.rows).forEach(function (id) { if (ids.indexOf(id) < 0) { nv.rows[id].root.remove(); delete nv.rows[id]; } });
+    items.forEach(function (it) {
+      var id = it.r.id, row = nv.rows[id];
+      if (!row) {
+        var root = el('div', 'nv-r'), dot = el('span', 'dot'), tx = el('div', 'tx'), nm = el('span', 'nm'), ds = el('span', 'ds'), go = el('a', null, '↗');
+        go.target = '_blank'; go.rel = 'noopener'; go.title = 'Buka rute mobil ke lokasi runner di Google Maps'; go.setAttribute('aria-label', 'Rute ke ' + it.r.name);
+        go.addEventListener('click', function (ev) { ev.stopPropagation(); });
+        tx.appendChild(nm); tx.appendChild(ds); root.appendChild(dot); root.appendChild(tx); root.appendChild(go);
+        root.addEventListener('click', function () { navSelect(id); });
+        row = nv.rows[id] = { root: root, dot: dot, nm: nm, ds: ds, go: go };
+      }
+      var t = navRowText(it);
+      row.dot.style.background = it.r.color || '#888'; row.nm.textContent = it.r.name;
+      row.ds.textContent = ''; row.ds.appendChild(el('span', t.flag.indexOf('⚠') === 0 ? 'pr' : null, t.flag)); row.ds.appendChild(document.createTextNode(' · ' + t.main));
+      row.go.href = gmapsTo(it.last.lat, it.last.lon);
+      row.root.classList.toggle('prob', it.prob); row.root.classList.toggle('sel', nv.sel === id);
+    });
+    if (nv.order !== order) { nv.order = order; ids.forEach(function (id) { box.appendChild(nv.rows[id].root); }); }
+  }
+  function navSelect(id) {
+    nv.sel = nv.sel === id ? null : id;
+    Object.keys(nv.rows).forEach(function (k) { nv.rows[k].root.classList.toggle('sel', k === nv.sel); });
+    navRender();
+    if (nv.sel && nv.line) { navSetFollow(false); map.fitBounds(nv.line.getBounds(), { padding: [70, 70], maxZoom: 17, animate: true }); }
+  }
   function routeIndex(rt) {
     if (rt.flat) return rt.flat;
     var pts = [], cum = [], d = 0;
@@ -1615,17 +1959,17 @@
   }
   // Posisi pelari diproyeksikan ke titik terdekat pada rute -> jarak tempuh di sepanjang rute.
   function progressOn(rt, lat, lon) {
-    var f = routeIndex(rt), best = Infinity, bestD = 0, k = Math.cos(lat * Math.PI / 180), M = 111320;
+    var f = routeIndex(rt), best = Infinity, bestD = 0, bx0 = 0, by0 = 0, k = Math.cos(lat * Math.PI / 180), M = 111320;
     for (var i = 0; i < f.pts.length - 1; i++) {
       var ax = (f.pts[i][1] - lon) * k * M, ay = (f.pts[i][0] - lat) * M;
       var bx = (f.pts[i + 1][1] - lon) * k * M, by = (f.pts[i + 1][0] - lat) * M;
       var dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
       var t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
       var px = ax + t * dx, py = ay + t * dy, d2 = px * px + py * py;
-      if (d2 < best) { best = d2; bestD = f.cum[i] + t * (f.cum[i + 1] - f.cum[i]); }
+      if (d2 < best) { best = d2; bestD = f.cum[i] + t * (f.cum[i + 1] - f.cum[i]); bx0 = px; by0 = py; }
     }
     var scale = rt.km > 0 && f.total > 0 ? (rt.km * 1000) / f.total : 1;
-    return { along: bestD * scale, off: Math.sqrt(best), total: rt.km > 0 ? rt.km * 1000 : f.total };
+    return { along: bestD * scale, off: Math.sqrt(best), total: rt.km > 0 ? rt.km * 1000 : f.total, lat: lat + by0 / M, lon: lon + bx0 / (k * M) };
   }
   // Urutan: jika ada rute GPX, pelari diurutkan dari yang paling jauh menempuh rute; tanpa rute, urutan penambahan.
   function ranked() {
@@ -2484,7 +2828,7 @@
     });
   }
 
-  function render() { renderList(); renderOrder(); renderLeaderboard(); renderCps(); }
+  function render() { renderList(); renderOrder(); renderLeaderboard(); renderCps(); navRender(); }
   function renderList() {
     var list = $('list');
     list.textContent = '';
@@ -3213,6 +3557,7 @@
       row.appendChild(b); wrap.appendChild(row);
     });
     var acts = el('div', 'lv-acts');
+    if (metas.length) { var nb2 = el('button', null, '🧭 Navigasi rute'); nb2.type = 'button'; nb2.title = 'Navigasi mengikuti rute GPX dengan GPS perangkatmu'; nb2.addEventListener('click', function (ev) { ev.stopPropagation(); if (selEventId !== evId || !routeShown) { toast('Pilih dulu event ini (klik barisnya), lalu tekan Navigasi rute'); return; } startNav(); }); acts.appendChild(nb2); }
     if (metas.length) { var pb = el('button', null, '▶ Putar rute'); pb.type = 'button'; pb.title = 'Lihat arah putaran dan jarak km'; pb.addEventListener('click', function (ev) { ev.stopPropagation(); startRoutePlay(); }); acts.appendChild(pb); }
     var sb = el('button', null, '↗ Bagikan'); sb.type = 'button';
     sb.addEventListener('click', function (ev) { ev.stopPropagation(); shareLink(evId, evName); });
@@ -3227,7 +3572,7 @@
     selEventId = id; saveSel();
     try { history.replaceState(null, '', '?event=' + encodeURIComponent(id)); } catch (e) { /* abaikan */ }
     if (changed) {
-      stopRoutePlay(); routeShown = true; pendingRouteFit = true; autoFitDone = false; liveEventId = '__none__';
+      stopRoutePlay(); stopNav(); routeShown = true; pendingRouteFit = true; autoFitDone = false; liveEventId = '__none__';
       await loadConfig();
     }
     setRouteShown(true); renderLiveList();
@@ -3281,6 +3626,7 @@
       b.addEventListener('click', function () { downloadRouteGpx(ev.name, m); });
       acts.appendChild(b);
     });
+    if (!viewing) { var nb = el('button', null, '🧭'); nb.type = 'button'; nb.title = 'Navigasi mengikuti rute GPX dengan GPS: cek rute atau jemput runner'; nb.setAttribute('aria-label', 'Ikuti rute'); nb.appendChild(el('span', 'lbl', ' Navigasi')); nb.addEventListener('click', startNav); acts.appendChild(nb); }
     var pb = el('button', null, '▶'); pb.type = 'button'; pb.title = 'Putar rute: lihat arah putaran dan jarak km'; pb.setAttribute('aria-label', 'Putar rute');
     pb.appendChild(el('span', 'lbl', ' Putar')); pb.addEventListener('click', startRoutePlay); acts.appendChild(pb);
     var sb = el('button', null, '↗'); sb.type = 'button'; sb.title = 'Bagikan link event'; sb.setAttribute('aria-label', 'Bagikan link event');
@@ -3379,7 +3725,7 @@
     try {
       var d = await api('/api/tracks?event=' + encodeURIComponent(eid));
       if (!d.event) { toast('Event tidak ditemukan'); return; }
-      stopRoutePlay();
+      stopRoutePlay(); stopNav();
       runners.forEach(eraseRunner);
       viewing = eid;
       var snap = (d.event.runners || []).filter(function (c) { return !soloId || c.id === soloId; });
@@ -3413,7 +3759,7 @@
     try { history.replaceState(null, '', location.pathname); } catch (e) { /* abaikan */ }
     runners.forEach(eraseRunner);
     runners = []; viewing = null; liveEventId = '__none__'; autoFitDone = false;
-    stopRoutePlay(); routeShown = false; routes.forEach(function (rt) { if (rt.layer) map.removeLayer(rt.layer); });
+    stopRoutePlay(); stopNav(); routeShown = false; routes.forEach(function (rt) { if (rt.layer) map.removeLayer(rt.layer); });
     await loadConfig();
   }
   $('rp-play').addEventListener('click', playReplay);
