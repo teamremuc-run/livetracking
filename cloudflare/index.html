@@ -104,7 +104,7 @@
   #eventbox form .evt, #admdlgs form .evt { flex: 1 1 100%; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--muted); }
   #eventbox form input, #admdlgs form input { flex: 1; min-width: 0; }
   #eventbox select, #admdlgs select { max-width: 100%; }
-  #ev-clock { margin-top: 4px; font: 600 24px/1.1 var(--f-num); font-variant-numeric: tabular-nums; color: var(--fg); letter-spacing: .02em; }
+  #ev-clock { margin-top: 3px; font: 600 13px/1.3 var(--f-num); font-variant-numeric: tabular-nums; color: var(--fg); letter-spacing: .01em; }
   #ev-new > summary { margin: 0 0 6px; }
   #arch { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; }
 
@@ -1009,7 +1009,7 @@
   var map = L.map('map', { preferCanvas: true, zoomControl: false }).setView([-2.5, 118], 5);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &middot; Live Track by <b>TEAM REMUC</b>'
   }).addTo(map);
 
   var runners = [], routes = [], primaryId = null, isAdmin = false;
