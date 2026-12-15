@@ -278,23 +278,23 @@
   #livelist[hidden] { display: none; }
   .lv { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
   .lv.sel { border-color: var(--accent); }
-  .lv-h { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 6px 6px 10px; cursor: pointer; }
+  .lv-h { display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 4px 4px 4px 9px; cursor: pointer; }
   .lv-h:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
-  .lv-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .lv-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
   .lv-dot.run { background: var(--live); }
   .lv-t { flex: 1; min-width: 0; }
-  .lv-n { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lv-s { display: block; font-size: 12px; color: var(--muted); }
-  .lv-ln { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 8px; text-decoration: none; color: var(--fg); }
+  .lv-n { display: block; font-size: 12px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lv-s { display: block; font-size: 10px; line-height: 1.3; color: var(--muted); }
+  .lv-ln { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; font-size: 13px; border-radius: 8px; text-decoration: none; color: var(--fg); }
   .lv-ln:hover { background: var(--line-soft); }
   .lv-b { display: none; padding: 0 10px 10px; }
   .lv.open .lv-b { display: block; }
-  .lv-rt { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 13px; border-top: 1px solid var(--line-soft); }
+  .lv-rt { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 11.5px; border-top: 1px solid var(--line-soft); }
   .lv-rt .sw { flex: none; width: 24px; height: 4px; border-radius: 2px; background: #ff2d2d; box-shadow: 0 0 6px 1px rgba(255, 45, 45, .75); }
   .lv-rt .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lv-rt button, .lv-acts button { min-height: 36px; }
+  .lv-rt button, .lv-acts button { min-height: 32px; padding: 4px 10px; font-size: 11px; }
   .lv-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  .lv-empty { font-size: 12.5px; color: var(--muted); padding: 4px 0; }
+  .lv-empty { font-size: 11px; color: var(--muted); padding: 4px 0; }
   #arch-route { margin: 6px 0 0; }
   /* Bar melayang di peta saat rute event ditampilkan: GPX, bagikan, sembunyikan */
   #routebar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(58px + env(safe-area-inset-bottom)); z-index: 1150; display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: min(620px, calc(100vw - 20px)); padding: 6px 8px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 26px rgba(0,0,0,.35); }
@@ -313,6 +313,12 @@
   #routeplay button { min-height: 36px; min-width: 36px; }
   #routeplay input[type=range] { flex: 1; min-width: 0; }
   #routeplay select { flex: 0 1 auto; min-width: 0; max-width: 42%; min-height: 30px; padding: 2px 6px; font-size: 12px; text-overflow: ellipsis; }
+  #rplcount { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1300; pointer-events: none; text-align: center; font: 900 clamp(88px, 22vw, 168px)/1 var(--f-num); color: #fff; letter-spacing: .02em; text-shadow: 0 0 18px #ff2d2d, 0 0 42px #ff2d2d, 0 4px 14px rgba(0,0,0,.7); }
+  #rplcount[hidden] { display: none; }
+  #rplcount.go { color: #ff4d4d; text-shadow: 0 0 22px #fff, 0 0 46px #ff2d2d, 0 4px 14px rgba(0,0,0,.7); }
+  #rplcount b { display: block; animation: rplpop .9s ease-out both; }
+  @keyframes rplpop { 0% { transform: scale(1.7); opacity: 0; } 22% { transform: scale(1); opacity: 1; } 78% { opacity: 1; } 100% { transform: scale(.82); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { #rplcount b { animation: none; } }
   #rpl-elev { position: relative; height: 64px; margin: 2px 0 0; cursor: pointer; touch-action: none; }
   #rpl-elev[hidden] { display: none; }
   #rpl-svg { display: block; width: 100%; height: 100%; }
@@ -349,9 +355,11 @@
 
 
   /* ---- Tombol bantuan "?" di bawah tombol sembunyi/tampilkan panel ---- */
-  #help-btn { position: fixed; top: calc(66px + env(safe-area-inset-top, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)); z-index: 1200; width: 36px; height: 36px; min-height: 36px; padding: 0;
+  #help-btn { position: fixed; right: 0; bottom: 0; z-index: 1200; width: 36px; height: 36px; min-height: 36px; padding: 0; margin: 0;
     border-radius: 50%; font: 700 17px/1 var(--f-num); background: var(--surface); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; }
-  @media (display-mode: standalone) { #help-btn { top: calc(66px + env(safe-area-inset-top)); } }
+  .helpwrap #help-btn { position: static; }
+  .leaflet-bottom.leaflet-right .leaflet-control.helpwrap { margin-right: 13px; margin-bottom: 10px; border: 0; background: none; box-shadow: none; }
+  body.menu-open:not(.tv) .helpwrap { display: none; }
   .leaflet-top.leaflet-right .ordwrap { margin-top: 110px; }
   dialog#help .hlist { list-style: none; margin: 0; padding: 12px 16px 16px; }
   dialog#help .hlist li { margin: 0 0 12px; padding: 0; line-height: 1.5; font-size: 14.5px; }
@@ -517,7 +525,7 @@
   body.tv #map { flex: 1 1 auto; }
   body.tv #side { flex: 0 0 var(--tvside); margin-top: 0; border-radius: 0; box-shadow: none; border-right: 1px solid var(--line); padding: 10px 14px 14px; overflow: hidden; display: flex; flex-direction: column; }
   body.tv .sheet-grip, body.tv .brand, body.tv #side > form, body.tv #secwarn, body.tv #toggle, body.tv #help-btn, body.tv .tvlink,
-  body.tv .leaflet-control-zoom, body.tv .ordwrap, body.tv .locbtn, body.tv .followwrap, body.tv .leaflet-control-attribution { display: none !important; }
+  body.tv .leaflet-control-zoom, body.tv .helpwrap, body.tv .ordwrap, body.tv .locbtn, body.tv .followwrap, body.tv .leaflet-control-attribution { display: none !important; }
   body.tv #lb { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin: 0 0 10px; }
   body.tv #lb .lb-head { pointer-events: none; padding: 12px 16px; } body.tv #lb .lb-chev { display: none; }
   body.tv #lb .lb-title { font-size: clamp(18px, 1.5vw, 30px); } body.tv #lb .lb-mode { font-size: clamp(14px, 1.1vw, 22px); }
@@ -743,6 +751,7 @@
   </div>
   <button id="toggle" type="button" title="Buka / tutup menu" aria-expanded="false">☰ Menu</button>
   <div id="routebar" hidden></div>
+  <div id="rplcount" hidden aria-live="assertive"></div>
   <div id="routeplay" hidden role="group" aria-label="Putar rute">
     <div class="rpl-row">
       <button id="rpl-play" type="button" aria-label="Putar atau jeda">▶</button>
@@ -1502,6 +1511,26 @@
     rplElevRender();
     if (pan) rplCenter(ll, !!smooth);
   }
+  // Hitung mundur 3, 2, 1, Go! sebelum rute diputar. Menekan ▶ saat hitung mundur = lewati.
+  function rplCountStop() {
+    if (rpl.cdT) { clearTimeout(rpl.cdT); rpl.cdT = 0; }
+    rpl.counting = false;
+    var c = $('rplcount'); if (c) { c.hidden = true; c.textContent = ''; c.className = ''; }
+  }
+  function rplCountdown() {
+    rplCountStop(); rplSetPlaying(false);
+    rpl.counting = true;
+    var seq = ['3', '2', '1', 'Go!'], i = 0, c = $('rplcount');
+    function step() {
+      if (!rpl.on || !rpl.counting) { rplCountStop(); return; }
+      c.hidden = false; c.className = seq[i] === 'Go!' ? 'go' : '';
+      c.textContent = ''; c.appendChild(el('b', null, seq[i]));
+      i++;
+      if (i < seq.length) { rpl.cdT = setTimeout(step, 1000); }
+      else { rpl.cdT = setTimeout(function () { rplCountStop(); if (rpl.on) rplSetPlaying(true); }, 800); } // "Go!" tampil sebentar lalu langsung jalan
+    }
+    step();
+  }
   function rplSetPlaying(v) {
     rpl.playing = !!v;
     $('rpl-play').textContent = v ? '⏸' : '▶';
@@ -1535,10 +1564,11 @@
     map.once('moveend', function () { rpl.flying = false; });
     map.flyTo([p0.lat, p0.lon], Math.max(map.getZoom(), RPL_ZOOM), { duration: 1.2 }); // terbang ke garis start, lalu kamera mengikuti
     setTimeout(function () { rpl.flying = false; }, 1600);
-    rplSetPlaying(true);
+    rplCountdown();
   }
   function stopRoutePlay() {
     if (!rpl.on && !rpl.marker) return;
+    rplCountStop();
     rpl.on = false; rpl.playing = false; rpl.flying = false; rpl.el = null;
     if (rpl.raf) { cancelAnimationFrame(rpl.raf); rpl.raf = 0; }
     if (rpl.marker) { map.removeLayer(rpl.marker); rpl.marker = null; }
@@ -1547,14 +1577,16 @@
   }
   $('rpl-play').addEventListener('click', function () {
     if (!rpl.on) return;
+    if (rpl.counting) { rplCountStop(); rplSetPlaying(true); return; } // lewati hitung mundur
     if (rpl.playing) rplSetPlaying(false);
-    else { if (rpl.t >= 1) rpl.t = 0; rplSetPlaying(true); }
+    else if (rpl.t >= 1) { rpl.t = 0; rplRender(true, true); rplCountdown(); } // ulang dari awal: hitung mundur lagi
+    else rplSetPlaying(true);
   });
-  $('rpl-slider').addEventListener('input', function () { if (!rpl.on) return; rplSetPlaying(false); rpl.t = (+this.value) / 1000; rplRender(true, true); });
+  $('rpl-slider').addEventListener('input', function () { if (!rpl.on) return; rplCountStop(); rplSetPlaying(false); rpl.t = (+this.value) / 1000; rplRender(true, true); });
   $('rpl-speed').addEventListener('change', function () { rpl.dur = +this.value || 30; });
   $('rpl-route').addEventListener('change', function () {
     var rt = routes.filter(function (x) { return x.id === this.value; }, this)[0];
-    if (rt && rplInit(rt)) { rpl.t = 0; rplElevBuild(); rplRender(true, true); }
+    if (rt && rplInit(rt)) { rpl.t = 0; rplElevBuild(); rplRender(true, true); rplCountdown(); }
   });
   $('rpl-close').addEventListener('click', stopRoutePlay);
   (function () { // sentuh/klik/seret grafik elevasi = loncat ke jarak itu
@@ -1562,7 +1594,7 @@
     function seek(e) {
       if (!rpl.on || !rpl.el) return;
       var r = box.getBoundingClientRect(), u = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-      rplSetPlaying(false); rpl.t = u; rplRender(true, !drag);
+      rplCountStop(); rplSetPlaying(false); rpl.t = u; rplRender(true, !drag);
     }
     box.addEventListener('pointerdown', function (e) { drag = true; try { box.setPointerCapture(e.pointerId); } catch (x) { /* abaikan */ } seek(e); });
     box.addEventListener('pointermove', function (e) { if (drag) seek(e); });
@@ -4055,7 +4087,14 @@
     }
   });
   new LocCtl().addTo(map);
-  L.control.zoom({ position: 'bottomright', zoomInTitle: 'Perbesar', zoomOutTitle: 'Perkecil' }).addTo(map); // ditambah setelah tombol lokasi: di sudut bawah, kontrol yang lebih akhir tampil lebih atas
+  L.control.zoom({ position: 'bottomright', zoomInTitle: 'Perbesar', zoomOutTitle: 'Perkecil' }).addTo(map);
+  new (L.Control.extend({ options: { position: 'bottomright' }, onAdd: function () { // tombol ? tepat di atas tombol +
+    var w = L.DomUtil.create('div', 'leaflet-control helpwrap'), hb = document.getElementById('help-btn');
+    if (hb) w.appendChild(hb);
+    L.DomEvent.disableClickPropagation(w);
+    return w;
+  } }))().addTo(map);
+  map.invalidateSize(false); // ukuran peta dihitung ulang setelah tombol ? pindah ke kontrol // ditambah setelah tombol lokasi: di sudut bawah, kontrol yang lebih akhir tampil lebih atas
 
   // ---- Urutan pelari di peta (hanya bila event memakai GPX dan ada pelari di jalur): tombol tampil/sembunyi, panel agak transparan ----
   var ordShow = (function () { try { var v = localStorage.getItem('ltm.ord.v1'); if (v !== null) return v === '1'; } catch (e) { /* abaikan */ } return window.innerWidth >= 700; })();
