@@ -313,6 +313,17 @@
   #routeplay button { min-height: 36px; min-width: 36px; }
   #routeplay input[type=range] { flex: 1; min-width: 0; }
   #routeplay select { flex: 0 1 auto; min-width: 0; max-width: 42%; min-height: 30px; padding: 2px 6px; font-size: 12px; text-overflow: ellipsis; }
+  #rpl-elev { position: relative; height: 64px; margin: 2px 0 0; cursor: pointer; touch-action: none; }
+  #rpl-elev[hidden] { display: none; }
+  #rpl-svg { display: block; width: 100%; height: 100%; }
+  #rpl-svg .ea { fill: rgba(255,45,45,.22); }
+  #rpl-svg .el { fill: none; stroke: #ff2d2d; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+  #rpl-svg .ed { fill: rgba(255,255,255,.28); }
+  #rpl-svg .ec { stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  #rpl-elev .elab { position: absolute; left: 3px; font: 600 10px/1 var(--f-num); color: var(--muted); pointer-events: none; }
+  #rpl-elev .elab.hi { top: 2px; } #rpl-elev .elab.lo { bottom: 2px; }
+  #rpl-elev .edot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px #ff2d2d, 0 0 8px #ff2d2d; pointer-events: none; }
+  #routeplay .rpl-ev { color: var(--muted); }
   .rpm { background: none; border: 0; }
   .rpm-a { width: 0; height: 0; margin: 3px 5px; border-left: 9px solid transparent; border-right: 9px solid transparent; border-bottom: 22px solid #fff; filter: drop-shadow(0 0 5px #ff2d2d) drop-shadow(0 0 2px #000); transform-origin: 50% 60%; }
   #routebar .rb-t { flex: 1 1 auto; min-width: 0; }
@@ -330,6 +341,10 @@
     #routeplay { top: calc(110px + env(safe-area-inset-top, 0px)); left: 10px; right: 60px; transform: none; width: auto; }
     #routebar button .lbl-m { display: none; }
     #routeplay .rpl-leftw { display: none; }
+    #routeplay .rpl-info { flex-wrap: wrap; row-gap: 4px; }
+    #routeplay .rpl-km { flex: 1 0 100%; }
+    #routeplay select { flex: 1 1 0; max-width: none; }
+    #routeplay select[hidden] { display: none; }
   }
 
 
@@ -734,8 +749,9 @@
       <input id="rpl-slider" type="range" min="0" max="1000" value="0" aria-label="Posisi di sepanjang rute">
       <button id="rpl-close" type="button" aria-label="Tutup putar rute" title="Tutup">✕</button>
     </div>
+    <div id="rpl-elev" hidden><svg id="rpl-svg" preserveAspectRatio="none" role="img" aria-label="Grafik elevasi rute"></svg></div>
     <div class="rpl-row rpl-info">
-      <span class="rpl-km"><b id="rpl-km">0.00</b> / <span id="rpl-tot">0.00</span> km<span class="rpl-leftw"> · sisa <span id="rpl-left">0.00</span> km</span></span>
+      <span class="rpl-km"><b id="rpl-km">0.00</b> / <span id="rpl-tot">0.00</span> km<span class="rpl-leftw"> · sisa <span id="rpl-left">0.00</span> km</span><span class="rpl-ev" id="rpl-evtxt" hidden> · <span id="rpl-ele">0</span> m</span></span>
       <select id="rpl-route" hidden title="Pilih rute"></select>
       <select id="rpl-speed" title="Kecepatan putar (lama memutar seluruh rute)">
         <option value="60">Lambat</option><option value="30" selected>Normal</option><option value="15">Cepat</option><option value="8">Kilat</option>
@@ -1421,7 +1437,56 @@
     if (Math.abs(c[0] - lat) < 1e-9 && Math.abs(c[1] - lon) < 1e-9) { c = f.pts[Math.max(0, lo - 4)]; var br = rplBearing(c[0], c[1], lat, lon); return { lat: lat, lon: lon, i: lo, brg: br }; }
     return { lat: lat, lon: lon, i: lo, brg: rplBearing(lat, lon, c[0], c[1]) };
   }
-  function rplRender(pan) {
+  // Grafik elevasi dari titik ketiga ([lat, lon, ele]); tampil hanya bila rute membawa data elevasi.
+  function rplElevBuild() {
+    var box = $('rpl-elev'), f = rpl.f; rpl.el = null;
+    if (!box || !f) return;
+    var pts = [], i;
+    for (i = 0; i < f.pts.length; i++) if (typeof f.pts[i][2] === 'number') pts.push([f.cum[i] / f.total, f.pts[i][2]]);
+    if (pts.length < 2) { box.hidden = true; $('rpl-evtxt').hidden = true; return; }
+    var step = Math.max(1, Math.ceil(pts.length / 300)); pts = pts.filter(function (_, k) { return k % step === 0 || k === pts.length - 1; });
+    var lo = Infinity, hi = -Infinity; pts.forEach(function (q) { if (q[1] < lo) lo = q[1]; if (q[1] > hi) hi = q[1]; });
+    var span = Math.max(hi - lo, 20), pad = span * 0.12; lo -= pad; hi += pad;
+    var W = 1000, H = 100;
+    function X(u) { return u * W; } function Y(m) { return H - ((m - lo) / (hi - lo)) * H; }
+    var d = 'M' + X(pts[0][0]).toFixed(1) + ',' + Y(pts[0][1]).toFixed(1);
+    pts.forEach(function (q) { d += 'L' + X(q[0]).toFixed(1) + ',' + Y(q[1]).toFixed(1); });
+    var sv = $('rpl-svg'); sv.textContent = ''; sv.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    sv.appendChild(svg('path', { d: d + 'L' + X(pts[pts.length - 1][0]).toFixed(1) + ',' + H + 'L' + X(pts[0][0]).toFixed(1) + ',' + H + 'Z', 'class': 'ea' }));
+    rpl.elDone = svg('path', { d: '', 'class': 'ed' }); sv.appendChild(rpl.elDone);
+    sv.appendChild(svg('path', { d: d, 'class': 'el' }));
+    rpl.elCur = svg('line', { x1: 0, x2: 0, y1: 0, y2: H, 'class': 'ec' }); sv.appendChild(rpl.elCur);
+    box.querySelectorAll('.elab,.edot').forEach(function (n) { n.remove(); });
+    box.appendChild(el('span', 'elab hi', Math.round(Math.max.apply(null, pts.map(function (q) { return q[1]; }))) + ' m'));
+    box.appendChild(el('span', 'elab lo', Math.round(Math.min.apply(null, pts.map(function (q) { return q[1]; }))) + ' m'));
+    rpl.elDot = el('span', 'edot'); box.appendChild(rpl.elDot);
+    rpl.el = { pts: pts, lo: lo, hi: hi, W: W, H: H, X: X, Y: Y };
+    box.hidden = false; $('rpl-evtxt').hidden = false;
+  }
+  function rplElevAt(u) {
+    var q = rpl.el.pts, j = 1;
+    while (j < q.length - 1 && q[j][0] < u) j++;
+    var a = q[j - 1], b = q[j], t = b[0] > a[0] ? Math.max(0, Math.min(1, (u - a[0]) / (b[0] - a[0]))) : 0;
+    return a[1] + t * (b[1] - a[1]);
+  }
+  function rplElevRender() {
+    if (!rpl.el) return;
+    var u = rpl.t, e = rplElevAt(u), E = rpl.el, x = E.X(u), y = E.Y(e);
+    rpl.elCur.setAttribute('x1', x); rpl.elCur.setAttribute('x2', x);
+    var dd = 'M0,' + E.H, q = E.pts, k;
+    for (k = 0; k < q.length && q[k][0] <= u; k++) dd += 'L' + E.X(q[k][0]).toFixed(1) + ',' + E.Y(q[k][1]).toFixed(1);
+    dd += 'L' + x.toFixed(1) + ',' + y.toFixed(1) + 'L' + x.toFixed(1) + ',' + E.H + 'Z';
+    rpl.elDone.setAttribute('d', dd);
+    rpl.elDot.style.left = (u * 100) + '%'; rpl.elDot.style.top = ((y / E.H) * 100) + '%';
+    $('rpl-ele').textContent = Math.round(e);
+  }
+  // Kamera: penanda selalu di tengah layar. Saat memutar peta ikut tiap frame (halus); saat loncat (slider/grafik) peta bergeser dengan animasi.
+  var RPL_ZOOM = 15;
+  function rplCenter(ll, smooth) {
+    if (smooth) map.panTo(ll, { animate: true, duration: 0.6, easeLinearity: 0.25 });
+    else map.setView(ll, map.getZoom(), { animate: false });
+  }
+  function rplRender(pan, smooth) {
     if (!rpl.on || !rpl.f) return;
     var p = rplAt(rpl.t), ll = [p.lat, p.lon];
     if (!rpl.marker) {
@@ -1434,7 +1499,8 @@
     var km = rpl.t * rpl.totalKm;
     $('rpl-km').textContent = km.toFixed(2); $('rpl-tot').textContent = rpl.totalKm.toFixed(2); $('rpl-left').textContent = Math.max(0, rpl.totalKm - km).toFixed(2);
     $('rpl-slider').value = String(Math.round(rpl.t * 1000));
-    if (pan && !map.getBounds().pad(-0.12).contains(ll)) map.panTo(ll, { animate: false }); // peta ikut hanya bila penanda keluar dari layar
+    rplElevRender();
+    if (pan) rplCenter(ll, !!smooth);
   }
   function rplSetPlaying(v) {
     rpl.playing = !!v;
@@ -1448,7 +1514,7 @@
     if (rpl.playing) {
       if (rpl.last) rpl.t = Math.min(1, rpl.t + (ts - rpl.last) / 1000 / rpl.dur);
       rpl.last = ts;
-      rplRender(true);
+      rplRender(!rpl.flying);
       if (rpl.t >= 1) { rplSetPlaying(false); return; }
       rpl.raf = requestAnimationFrame(rplTick);
     }
@@ -1462,13 +1528,18 @@
     sel.value = rt.id; sel.hidden = list.length < 2;
     rpl.on = true; rpl.t = 0; rpl.dur = +$('rpl-speed').value || 30;
     $('routeplay').hidden = false;
-    fitRoutes();
-    rplRender(false); rplSetPlaying(true);
-    setMenu(false);
+    rplElevBuild();
+    rplRender(false);
+    var p0 = rplAt(0); setMenu(false);
+    rpl.flying = true;
+    map.once('moveend', function () { rpl.flying = false; });
+    map.flyTo([p0.lat, p0.lon], Math.max(map.getZoom(), RPL_ZOOM), { duration: 1.2 }); // terbang ke garis start, lalu kamera mengikuti
+    setTimeout(function () { rpl.flying = false; }, 1600);
+    rplSetPlaying(true);
   }
   function stopRoutePlay() {
     if (!rpl.on && !rpl.marker) return;
-    rpl.on = false; rpl.playing = false;
+    rpl.on = false; rpl.playing = false; rpl.flying = false; rpl.el = null;
     if (rpl.raf) { cancelAnimationFrame(rpl.raf); rpl.raf = 0; }
     if (rpl.marker) { map.removeLayer(rpl.marker); rpl.marker = null; }
     if (rpl.done) { map.removeLayer(rpl.done); rpl.done = null; }
@@ -1479,13 +1550,25 @@
     if (rpl.playing) rplSetPlaying(false);
     else { if (rpl.t >= 1) rpl.t = 0; rplSetPlaying(true); }
   });
-  $('rpl-slider').addEventListener('input', function () { if (!rpl.on) return; rplSetPlaying(false); rpl.t = (+this.value) / 1000; rplRender(true); });
+  $('rpl-slider').addEventListener('input', function () { if (!rpl.on) return; rplSetPlaying(false); rpl.t = (+this.value) / 1000; rplRender(true, true); });
   $('rpl-speed').addEventListener('change', function () { rpl.dur = +this.value || 30; });
   $('rpl-route').addEventListener('change', function () {
     var rt = routes.filter(function (x) { return x.id === this.value; }, this)[0];
-    if (rt && rplInit(rt)) { rpl.t = 0; rplRender(false); fitRoutes(); }
+    if (rt && rplInit(rt)) { rpl.t = 0; rplElevBuild(); rplRender(true, true); }
   });
   $('rpl-close').addEventListener('click', stopRoutePlay);
+  (function () { // sentuh/klik/seret grafik elevasi = loncat ke jarak itu
+    var box = $('rpl-elev'), drag = false;
+    function seek(e) {
+      if (!rpl.on || !rpl.el) return;
+      var r = box.getBoundingClientRect(), u = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      rplSetPlaying(false); rpl.t = u; rplRender(true, !drag);
+    }
+    box.addEventListener('pointerdown', function (e) { drag = true; try { box.setPointerCapture(e.pointerId); } catch (x) { /* abaikan */ } seek(e); });
+    box.addEventListener('pointermove', function (e) { if (drag) seek(e); });
+    box.addEventListener('pointerup', function () { drag = false; });
+    box.addEventListener('pointercancel', function () { drag = false; });
+  })();
   function routeIndex(rt) {
     if (rt.flat) return rt.flat;
     var pts = [], cum = [], d = 0;
