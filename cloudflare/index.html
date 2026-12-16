@@ -315,6 +315,12 @@
   #routeplay select { flex: 0 1 auto; min-width: 0; max-width: 42%; min-height: 30px; padding: 2px 6px; font-size: 12px; text-overflow: ellipsis; }
   /* Ikuti rute (navigasi GPS tamu) */
   #navpanel { position: fixed; left: 50%; transform: translateX(-50%); top: calc(14px + env(safe-area-inset-top, 0px)); z-index: 1150; width: min(460px, calc(100vw - 20px)); display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 26px rgba(0,0,0,.35); }
+  #nv-recenter { position: fixed; left: 10px; bottom: calc(62px + env(safe-area-inset-bottom, 0px)); z-index: 1150; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 13px 0 10px; border-radius: 20px; border: 1.5px solid #fff; background: #2f7bff; color: #fff; font: 700 12px/1 var(--f-ui, inherit); box-shadow: 0 3px 12px rgba(0,0,0,.55); cursor: pointer; }
+  #nv-recenter .ic { display: inline-block; font-size: 17px; line-height: 1; transition: transform .3s linear; }
+  #nv-recenter.on { background: #1d2635; border-color: #3a4a66; color: #9fb4d8; }
+  #nv-recenter:not(.on) { animation: nvpulse 1.6s ease-in-out infinite; }
+  @keyframes nvpulse { 50% { box-shadow: 0 0 0 7px rgba(47,123,255,.28), 0 3px 12px rgba(0,0,0,.55); } }
+  #nv-recenter[hidden], body.menu-open #nv-recenter, body.tv #nv-recenter, body.picking #nv-recenter { display: none; }
   #navpanel[hidden], body.menu-open #navpanel, body.tv #navpanel, body.picking #navpanel { display: none; }
   #navpanel .nv-row { display: flex; align-items: center; gap: 8px; }
   #navpanel .nv-head .nv-t { flex: 1; min-width: 0; font-weight: 700; font-size: 13px; }
@@ -329,6 +335,8 @@
   #navpanel .nv-gt b { font-size: 15px; line-height: 1.15; }
   #navpanel .nv-gt span { font-size: 11.5px; color: var(--muted); line-height: 1.25; }
   #nv-voice.on, #nv-dir.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .nvsnap-tip { background: #ffd400; color: #111; border: 0; border-radius: 8px; font: 700 12px/1 var(--f-num); padding: 4px 7px; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+  .nvsnap-tip::before { display: none; }
   .nvt { background: none; border: 0; }
   .nvt-i { width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 3px solid #ff2d2d; box-shadow: 0 0 10px #ff2d2d; display: flex; align-items: center; justify-content: center; }
   .nvt-i svg { width: 14px; height: 14px; fill: #111; }
@@ -799,6 +807,7 @@
   </div>
   <button id="toggle" type="button" title="Buka / tutup menu" aria-expanded="false">☰ Menu</button>
   <div id="routebar" hidden></div>
+  <button id="nv-recenter" type="button" hidden aria-label="Pusatkan peta ke posisimu"><span class="ic">➤</span><span class="tx">Pusatkan</span></button>
   <div id="navpanel" hidden role="group" aria-label="Ikuti rute">
     <div class="nv-row nv-head">
       <span class="nv-t">🧭 Navigasi rute</span>
@@ -1675,7 +1684,7 @@
   })();
   // ---- Ikuti rute: tamu menyisiri rute dengan GPS perangkat (cek rute dengan kendaraan / jemput runner bermasalah). Lokasi tidak dikirim ke server. ----
   var NAV_OK = 60, NAV_NEAR = 250;
-  var nv = { moved: 0, locked: false, firstRemain: null, hs: 0, hn: 0, rev: false, vote: 0, lastU: null, manualDir: false, said: {}, voice: false, tmark: null, tkey: null, on: false, watch: null, rt: null, me: null, acc: 0, spd: null, hdg: null, follow: true, first: true, marker: null, circle: null, line: null, sel: null, wl: null, hooked: false, rows: {}, order: '', open: false };
+  var nv = { snap: null, moved: 0, locked: false, firstRemain: null, hs: 0, hn: 0, rev: false, vote: 0, lastU: null, manualDir: false, said: {}, voice: false, tmark: null, tkey: null, on: false, watch: null, rt: null, me: null, acc: 0, spd: null, hdg: null, follow: true, first: true, marker: null, circle: null, line: null, sel: null, wl: null, hooked: false, rows: {}, order: '', open: false };
   function fmtDist(m) { m = Math.abs(m); return m < 100 ? Math.round(m) + ' m' : m < 1000 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' km'; }
   function gmapsTo(lat, lon) { return 'https://www.google.com/maps/dir/?api=1&destination=' + lat.toFixed(6) + ',' + lon.toFixed(6) + '&travelmode=driving'; }
   function navWake() {
@@ -1702,7 +1711,7 @@
     $('nv-list').hidden = true; $('nv-near').hidden = true; $('nv-back').hidden = true;
     ['nv-pos', 'nv-tot', 'nv-left', 'nv-spd', 'nv-acc'].forEach(function (id) { $(id).textContent = '–'; });
     navSetState('Mencari sinyal GPS…', '');
-    $('navpanel').hidden = false; setMenu(false);
+    $('navpanel').hidden = false; $('nv-recenter').hidden = false; navSetFollow(true); setMenu(false);
     if (!nv.hooked) { nv.hooked = true; map.on('dragstart', function () { if (nv.on && nv.follow) navSetFollow(false); }); }
     nv.watch = navigator.geolocation.watchPosition(navFix, navErr, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
     navWake();
@@ -1712,21 +1721,30 @@
     if (!nv.on && !nv.marker) return;
     nv.on = false; stopNavWatch();
     [nv.marker, nv.circle, nv.line, nv.tmark].forEach(function (l) { if (l) map.removeLayer(l); });
-    nv.marker = nv.circle = nv.line = nv.tmark = null; nv.tkey = null;
+    nv.marker = nv.circle = nv.line = nv.tmark = null; nv.tkey = null; navSnapClear();
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* abaikan */ } nv.me = null; nv.sel = null; nv.rows = {}; nv.order = '';
     if (nv.wl) { try { nv.wl.release(); } catch (e) { /* abaikan */ } nv.wl = null; }
-    var pnl = $('navpanel'); if (pnl) pnl.hidden = true;
+    var pnl = $('navpanel'); if (pnl) pnl.hidden = true; var rcb = $('nv-recenter'); if (rcb) rcb.hidden = true; nv.snapView = false;
     var lst = $('nv-list'); if (lst) lst.textContent = '';
   }
   function navSetFollow(v) {
     nv.follow = !!v;
     var b = $('nv-center'); b.classList.toggle('on', nv.follow); b.setAttribute('aria-pressed', nv.follow ? 'true' : 'false');
+    var rc = $('nv-recenter'); rc.classList.toggle('on', nv.follow); rc.querySelector('.tx').textContent = nv.follow ? 'Mengikuti' : 'Pusatkan';
     if (nv.follow && nv.me) map.panTo([nv.me.lat, nv.me.lon], { animate: true, duration: 0.6 });
   }
   function navErr(e) {
     if (!nv.on) return;
     if (e && e.code === 1) { toast('Izin lokasi ditolak. Aktifkan izin lokasi untuk situs ini di pengaturan browser, lalu coba lagi.'); stopNav(); return; }
     navSetState(e && e.code === 2 ? 'Sinyal GPS tidak tersedia' : 'Mencari sinyal GPS…', 'near');
+  }
+  // Panah di peta: arah gerak kendaraan (GPS / perpindahan posisi); jika belum bergerak, pakai arah rute di titik terdekat.
+  function navArrow(routeBrg) {
+    if (!nv.marker) return;
+    var ar = nv.marker.getElement() && nv.marker.getElement().querySelector('.nvm-a'); if (!ar) return;
+    var h = nv.hdg != null ? nv.hdg : routeBrg;
+    ar.classList.toggle('no', h == null);
+    if (h != null) { ar.style.transform = 'rotate(' + Math.round(h) + 'deg)'; $('nv-recenter').querySelector('.ic').style.transform = 'rotate(' + Math.round(h - 90) + 'deg)'; }
   }
   function navFix(pos) {
     if (!nv.on) return;
@@ -1743,14 +1761,21 @@
       nv.circle = L.circle(ll, { radius: nv.acc, color: '#2f7bff', weight: 1, opacity: .6, fillColor: '#2f7bff', fillOpacity: .12, interactive: false }).addTo(map);
       nv.marker = L.marker(ll, { icon: L.divIcon({ className: 'nvm', html: '<div class="nvm-a no"><b></b></div><div class="nvm-d"></div>', iconSize: [34, 34], iconAnchor: [17, 17] }), interactive: false, keyboard: false, zIndexOffset: 6000 }).addTo(map);
     } else { nv.marker.setLatLng(ll); nv.circle.setLatLng(ll); nv.circle.setRadius(nv.acc); }
-    var ar = nv.marker.getElement() && nv.marker.getElement().querySelector('.nvm-a');
-    if (ar) { ar.classList.toggle('no', nv.hdg == null); if (nv.hdg != null) ar.style.transform = 'rotate(' + Math.round(nv.hdg) + 'deg)'; }
+    navArrow(nv.lastBrg);
     if (nv.first) { nv.first = false; map.setView(ll, Math.max(map.getZoom(), 16), { animate: true }); }
-    else if (nv.follow) map.panTo(ll, { animate: true, duration: 0.9, easeLinearity: 1, noMoveStart: true });
+    else if (nv.follow && !nv.snapView) map.panTo(ll, { animate: true, duration: 0.9, easeLinearity: 1, noMoveStart: true });
     navRender();
   }
   $('nv-close').addEventListener('click', stopNav);
   $('nv-center').addEventListener('click', function () { navSetFollow(!nv.follow); });
+  $('nv-recenter').addEventListener('click', function () {
+    if (!nv.on) return;
+    nv.sel = null; nv.snapView = false; nv.snapAt = 0;
+    navSetFollow(true);
+    if (nv.me) map.setView([nv.me.lat, nv.me.lon], Math.max(map.getZoom(), 17), { animate: true });
+    navArrow(nv.lastBrg);
+    if (!nv.me) toast('Menunggu sinyal GPS…');
+  });
   $('nv-near').addEventListener('click', function () { nv.open = !nv.open; this.setAttribute('aria-expanded', nv.open ? 'true' : 'false'); $('nv-list').hidden = !nv.open; });
   $('nv-route').addEventListener('change', function () {
     var rt = routes.filter(function (x) { return x.id === this.value; }, this)[0];
@@ -1814,6 +1839,39 @@
     else nv.manualDir = true;
     if (nv.me) navRender();
   }
+  // Garis KUNING solid dari posisi tamu ke titik GPX terdekat (hanya saat di luar jalur): beda warna dari rute (merah) dan garis ke runner (biru).
+  var NAV_SNAP = '#ffd400';
+  function navSnapClear() {
+    if (!nv.snap) return;
+    [nv.snap.glow, nv.snap.core, nv.snap.pin].forEach(function (l) { map.removeLayer(l); });
+    nv.snap = null; nv.snapAt = 0;
+  }
+  function navSnapLine(pr, off) {
+    if (off <= NAV_OK) { navSnapClear(); nv.snapView = false; return; }
+    var pts = [[nv.me.lat, nv.me.lon], [pr.lat, pr.lon]];
+    if (!nv.snap) {
+      var o = { lineCap: 'round', lineJoin: 'round', interactive: false };
+      nv.snap = {
+        glow: L.polyline(pts, Object.assign({ color: NAV_SNAP, weight: 12, opacity: 0.28 }, o)).addTo(map),
+        core: L.polyline(pts, Object.assign({ color: NAV_SNAP, weight: 4, opacity: 1 }, o)).addTo(map),
+        pin: L.circleMarker(pts[1], { radius: 7, color: '#fff', weight: 2, fillColor: NAV_SNAP, fillOpacity: 1, interactive: false }).addTo(map)
+      };
+      nv.snap.core.bindTooltip(fmtDist(off), { permanent: true, direction: 'center', className: 'nvsnap-tip', interactive: false });
+    } else {
+      nv.snap.glow.setLatLngs(pts); nv.snap.core.setLatLngs(pts); nv.snap.pin.setLatLng(pts[1]);
+      nv.snap.core.setTooltipContent(fmtDist(off));
+    }
+    // Saat mengikuti & di luar jalur: bingkai kamera ke posisimu + titik rute terdekat (di bawah panel), supaya garis kuning selalu terlihat
+    if (nv.follow) {
+      nv.snapView = true;
+      var t = Date.now();
+      if (!nv.snapAt || t - nv.snapAt > 3500) {
+        nv.snapAt = t;
+        var pn = $('navpanel'), top = pn ? Math.max(60, pn.getBoundingClientRect().bottom - map.getContainer().getBoundingClientRect().top + 24) : 80;
+        map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [50, top], paddingBottomRight: [50, 110], maxZoom: 18, animate: true });
+      }
+    }
+  }
   // Proyeksi posisi ke rute yang tahan terhadap rute loop / pergi-pulang (jalan yang sama dilewati dua kali) dan titik mulai di mana saja:
   // kandidat = bagian rute yang sama dekatnya (selisih <= 25 m) tetapi berjauhan di sepanjang rute (> 150 m).
   // Sebelum bergerak: arah gerak (bila ada) lalu bagian paling awal; setelah bergerak >= 40 m: yang paling dekat dengan posisi sebelumnya.
@@ -1869,7 +1927,7 @@
       var rel = rplBearing(nv.me.lat, nv.me.lon, pr.lat, pr.lon), hasH = nv.hdg != null, side = ((rel - (nv.hdg || 0) + 540) % 360) - 180;
       navSetArrow(hasH ? rel - nv.hdg : rel);
       g1.textContent = 'Kembali ke rute · ' + fmtDist(off);
-      g2.textContent = hasH ? 'Jalur ada di sisi ' + (side < 0 ? 'kiri' : 'kanan') + ' (arah ' + compass(rel) + ')' : 'Jalur terdekat ke arah ' + compass(rel);
+      g2.textContent = (hasH ? 'Jalur ada di sisi ' + (side < 0 ? 'kiri' : 'kanan') + ' (arah ' + compass(rel) + ')' : 'Jalur terdekat ke arah ' + compass(rel)) + ' · ikuti garis kuning';
       if (!nv.said.off) { nv.said.off = 1; navSpeak('Anda keluar dari rute'); }
       if (nv.tmark) { map.removeLayer(nv.tmark); nv.tmark = null; nv.tkey = null; }
       return;
@@ -1941,7 +1999,10 @@
     if (off <= NAV_OK) navSetState('✓ Di jalur', 'ok');
     else if (off <= NAV_NEAR) navSetState('Dekat rute · ' + fmtDist(off), 'near');
     else navSetState('⚠ Di luar rute · ' + fmtDist(off), 'bad');
+    nv.lastBrg = pr.brg == null ? null : (nv.rev ? (pr.brg + 180) % 360 : pr.brg);
+    if (nv.hdg == null) navArrow(nv.lastBrg);
     navGuide(pr, off);
+    navSnapLine(pr, off);
     var back = $('nv-back'); back.hidden = off <= NAV_NEAR; if (!back.hidden) back.href = gmapsTo(pr.lat, pr.lon);
     var items = navRunners(pr.along), near = $('nv-near');
     near.hidden = !items.length;
