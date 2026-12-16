@@ -1958,6 +1958,33 @@ export default {
         const showRoutes = admin || useGpx; // tamu tidak menerima rute bila admin mematikan GPX
         return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? emailOn(st.settings, st.active) : undefined, emailManual: admin ? !!(st.settings && st.settings.emailOverride && st.settings.emailOverride.base === emailAuto(st.active)) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, secWarn: admin ? secWarn(env) : undefined, cfgVer: (st.settings && st.settings.cfgVer) || 0, interval: (st.settings && st.settings.interval) || 30, corosFast: !!(st.settings && st.settings.corosFast), active: st.active || [], events: st.events || [] });
       }
+      // Rute jalan (mobil) dari posisi tamu ke titik rute GPX terdekat, lewat OSRM publik. Koordinat dibulatkan (~11 m) agar bisa di-cache; hasil disimpan 60 dtk.
+      if (u.pathname === '/api/road') {
+        const num = (k) => { const v = parseFloat(u.searchParams.get(k)); return isFinite(v) ? Math.round(v * 1e4) / 1e4 : NaN; };
+        const a = [num('flat'), num('flon')], b = [num('tlat'), num('tlon')];
+        if (a.concat(b).some((v) => isNaN(v)) || Math.abs(a[0]) > 90 || Math.abs(b[0]) > 90 || Math.abs(a[1]) > 180 || Math.abs(b[1]) > 180) return fail('Koordinat tidak valid', 400);
+        const kx = Math.cos(a[0] * Math.PI / 180) * 111320, dxm = (b[1] - a[1]) * kx, dym = (b[0] - a[0]) * 111320;
+        if (Math.sqrt(dxm * dxm + dym * dym) > 100000) return fail('Terlalu jauh', 400);
+        const ck = new Request('https://road.cache.local/' + a.join(',') + '/' + b.join(','));
+        try {
+          const hit = await caches.default.match(ck);
+          if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+        } catch (e) { /* cache tidak tersedia: lanjut */ }
+        let osrm;
+        try {
+          const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 6000);
+          const r = await fetch('https://router.project-osrm.org/route/v1/driving/' + a[1] + ',' + a[0] + ';' + b[1] + ',' + b[0] + '?overview=full&geometries=geojson', { signal: ctl.signal, headers: { 'User-Agent': 'LiveTrackMap/1.0 (+https://github.com/teamremuc-run/livetracking)' } });
+          clearTimeout(tm);
+          osrm = r.ok ? await r.json() : null;
+        } catch (e) { osrm = null; }
+        const rt = osrm && osrm.code === 'Ok' && osrm.routes && osrm.routes[0];
+        if (!rt || !rt.geometry || !rt.geometry.coordinates || rt.geometry.coordinates.length < 2) return fail('Rute jalan tidak tersedia', 502);
+        let cs = rt.geometry.coordinates;
+        if (cs.length > 400) { const step = Math.ceil(cs.length / 400), keep = []; for (let i = 0; i < cs.length; i += step) keep.push(cs[i]); if (keep[keep.length - 1] !== cs[cs.length - 1]) keep.push(cs[cs.length - 1]); cs = keep; }
+        const out = JSON.stringify({ pts: cs.map((c) => [Math.round(c[1] * 1e5) / 1e5, Math.round(c[0] * 1e5) / 1e5]), dist: Math.round(rt.distance || 0), dur: Math.round(rt.duration || 0) });
+        try { await caches.default.put(ck, new Response(out, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' } })); } catch (e) { /* abaikan */ }
+        return new Response(out, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+      }
       if (u.pathname === '/api/route') {
         if (!(await isAdmin(request, env))) {
           const st = await getState(env, false);

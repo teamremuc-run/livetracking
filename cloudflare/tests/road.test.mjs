@@ -1,0 +1,23 @@
+// Tes /api/road (rute jalan via OSRM): node cloudflare/tests/road.test.mjs  (butuh worker.js hasil `node build.js`)
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lt-road-'));
+fs.copyFileSync(path.join(here, '..', 'worker.js'), path.join(tmp, 'worker.mjs'));
+const worker = (await import(pathToFileURL(path.join(tmp, 'worker.mjs')).href)).default;
+let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('  GAGAL: ' + m); } else console.log('  ok: ' + m); };
+const cache = new Map(); globalThis.caches = { default: { match: async (k) => (cache.has(k.url) ? new Response(cache.get(k.url)) : undefined), put: async (k, r) => { cache.set(k.url, await r.text()); } } };
+let hits = 0, osrmUrl = '', mode = 'ok';
+globalThis.fetch = async (url) => { url = String(url); if (!url.startsWith('https://router.project-osrm.org/')) return new Response('?', { status: 404 }); hits++; osrmUrl = url;
+  if (mode === 'down') return new Response('x', { status: 503 });
+  const cs = []; for (let i = 0; i < 1000; i++) cs.push([112.65 + i * 1e-5, -7.16 + i * 1e-5]);
+  return new Response(JSON.stringify({ code: 'Ok', routes: [{ distance: 1234.4, duration: 99.2, geometry: { coordinates: cs } }] })); };
+const get = (q) => worker.fetch(new Request('https://x/api/road?' + q), {}, {});
+let r = await get('flat=-7.16&flon=112.65&tlat=-7.15&tlon=112.66'); let d = await r.json();
+ok(r.status === 200 && d.dist === 1234 && d.pts.length <= 402 && d.pts[0].length === 2, 'rute jalan dikembalikan & disederhanakan (' + (d.pts && d.pts.length) + ' titik)');
+ok(osrmUrl.includes('/driving/112.65,-7.16;112.66,-7.15'), 'urutan lon,lat benar ke OSRM');
+await get('flat=-7.16&flon=112.65&tlat=-7.15&tlon=112.66'); ok(hits === 1, 'permintaan sama dilayani dari cache (OSRM dipanggil ' + hits + 'x)');
+r = await get('flat=abc&flon=112.65&tlat=-7.15&tlon=112.66'); ok(r.status === 400, 'koordinat tidak valid ditolak');
+r = await get('flat=-7.16&flon=112.65&tlat=-5.0&tlon=112.66'); ok(r.status === 400, 'jarak > 100 km ditolak');
+mode = 'down'; r = await get('flat=-7.30&flon=112.70&tlat=-7.29&tlon=112.71'); ok(r.status === 502, 'OSRM mati -> 502 (klien pakai garis lurus)');
+console.log(fails ? fails + ' GAGAL' : 'SEMUA LULUS'); process.exit(fails ? 1 : 0);

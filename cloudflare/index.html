@@ -829,7 +829,7 @@
     <a id="nv-back" class="nv-back" target="_blank" rel="noopener" hidden>↗ Buka arah ke jalur terdekat di Google Maps</a>
     <button id="nv-near" type="button" class="nv-near" hidden aria-expanded="false"></button>
     <div id="nv-list" hidden></div>
-    <div class="nv-note">Lokasimu hanya diproses di perangkat ini dan tidak dikirim ke server.</div>
+    <div class="nv-note">Lokasimu diproses di perangkat ini dan tidak disimpan. Saat di luar jalur, posisimu dikirim sesaat untuk menghitung rute jalan kembali ke jalur.</div>
   </div>
   <div id="rplcount" hidden aria-live="assertive"></div>
   <div id="routeplay" hidden role="group" aria-label="Putar rute">
@@ -1842,24 +1842,44 @@
   // Garis KUNING solid dari posisi tamu ke titik GPX terdekat (hanya saat di luar jalur): beda warna dari rute (merah) dan garis ke runner (biru).
   var NAV_SNAP = '#ffd400';
   function navSnapClear() {
+    nv.road = null; nv.roadReq = (nv.roadReq || 0) + 1; nv.roadBusy = false; nv.roadFrom = null;
     if (!nv.snap) return;
     [nv.snap.glow, nv.snap.core, nv.snap.pin].forEach(function (l) { map.removeLayer(l); });
     nv.snap = null; nv.snapAt = 0;
   }
+  // Rute jalan (OSRM lewat Worker) dari posisimu ke titik rute terdekat. Gagal / belum ada -> garis lurus. Maks 1 permintaan per 10 dtk dan hanya jika bergerak >= 100 m.
+  function navRoad(pr) {
+    var now = Date.now(), me = nv.me, tgt = { lat: pr.lat, lon: pr.lon };
+    if (nv.roadBusy || now < (nv.roadNext || 0)) return;
+    if (nv.roadFrom && hav(nv.roadFrom, me) < 100 && hav(nv.roadTo, tgt) < 100) return;
+    nv.roadBusy = true; nv.roadNext = now + 10000; var id = ++nv.roadReq; nv.roadFrom = { lat: me.lat, lon: me.lon }; nv.roadTo = tgt;
+    fetch('/api/road?flat=' + me.lat.toFixed(5) + '&flon=' + me.lon.toFixed(5) + '&tlat=' + tgt.lat.toFixed(5) + '&tlon=' + tgt.lon.toFixed(5), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('road'); return r.json(); })
+      .then(function (d) {
+        if (id !== nv.roadReq || !nv.on) return;
+        nv.roadBusy = false;
+        if (!d || !d.pts || d.pts.length < 2) { nv.road = null; return; }
+        nv.road = { pts: [[me.lat, me.lon]].concat(d.pts, [[tgt.lat, tgt.lon]]), dist: d.dist };
+        nv.snapAt = 0; navRender();
+      })
+      .catch(function () { if (id === nv.roadReq) { nv.roadBusy = false; nv.road = null; nv.roadNext = Date.now() + 30000; nv.roadFrom = null; } });
+  }
   function navSnapLine(pr, off) {
     if (off <= NAV_OK) { navSnapClear(); nv.snapView = false; return; }
-    var pts = [[nv.me.lat, nv.me.lon], [pr.lat, pr.lon]];
+    var pts = [[nv.me.lat, nv.me.lon], [pr.lat, pr.lon]], straight = pts, label = fmtDist(off);
+    navRoad(pr);
+    if (nv.road && nv.roadFrom && hav(nv.roadFrom, nv.me) < 400 && hav(nv.roadTo, pr) < 400) { pts = nv.road.pts; label = fmtDist(nv.road.dist) + ' via jalan'; }
     if (!nv.snap) {
       var o = { lineCap: 'round', lineJoin: 'round', interactive: false };
       nv.snap = {
         glow: L.polyline(pts, Object.assign({ color: NAV_SNAP, weight: 12, opacity: 0.28 }, o)).addTo(map),
         core: L.polyline(pts, Object.assign({ color: NAV_SNAP, weight: 4, opacity: 1 }, o)).addTo(map),
-        pin: L.circleMarker(pts[1], { radius: 7, color: '#fff', weight: 2, fillColor: NAV_SNAP, fillOpacity: 1, interactive: false }).addTo(map)
+        pin: L.circleMarker(straight[1], { radius: 7, color: '#fff', weight: 2, fillColor: NAV_SNAP, fillOpacity: 1, interactive: false }).addTo(map)
       };
-      nv.snap.core.bindTooltip(fmtDist(off), { permanent: true, direction: 'center', className: 'nvsnap-tip', interactive: false });
+      nv.snap.core.bindTooltip(label, { permanent: true, direction: 'center', className: 'nvsnap-tip', interactive: false });
     } else {
-      nv.snap.glow.setLatLngs(pts); nv.snap.core.setLatLngs(pts); nv.snap.pin.setLatLng(pts[1]);
-      nv.snap.core.setTooltipContent(fmtDist(off));
+      nv.snap.glow.setLatLngs(pts); nv.snap.core.setLatLngs(pts); nv.snap.pin.setLatLng(straight[1]);
+      nv.snap.core.setTooltipContent(label);
     }
     // Saat mengikuti & di luar jalur: bingkai kamera ke posisimu + titik rute terdekat (di bawah panel), supaya garis kuning selalu terlihat
     if (nv.follow) {
