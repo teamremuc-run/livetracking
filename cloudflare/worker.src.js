@@ -1973,7 +1973,7 @@ export default {
         let osrm;
         try {
           const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 6000);
-          const r = await fetch('https://router.project-osrm.org/route/v1/driving/' + a[1] + ',' + a[0] + ';' + b[1] + ',' + b[0] + '?overview=full&geometries=geojson', { signal: ctl.signal, headers: { 'User-Agent': 'LiveTrackMap/1.0 (+https://github.com/teamremuc-run/livetracking)' } });
+          const r = await fetch('https://router.project-osrm.org/route/v1/driving/' + a[1] + ',' + a[0] + ';' + b[1] + ',' + b[0] + '?overview=full&geometries=geojson&steps=true', { signal: ctl.signal, headers: { 'User-Agent': 'LiveTrackMap/1.0 (+https://github.com/teamremuc-run/livetracking)' } });
           clearTimeout(tm);
           osrm = r.ok ? await r.json() : null;
         } catch (e) { osrm = null; }
@@ -1981,7 +1981,12 @@ export default {
         if (!rt || !rt.geometry || !rt.geometry.coordinates || rt.geometry.coordinates.length < 2) return fail('Rute jalan tidak tersedia', 502);
         let cs = rt.geometry.coordinates;
         if (cs.length > 400) { const step = Math.ceil(cs.length / 400), keep = []; for (let i = 0; i < cs.length; i += step) keep.push(cs[i]); if (keep[keep.length - 1] !== cs[cs.length - 1]) keep.push(cs[cs.length - 1]); cs = keep; }
-        const out = JSON.stringify({ pts: cs.map((c) => [Math.round(c[1] * 1e5) / 1e5, Math.round(c[0] * 1e5) / 1e5]), dist: Math.round(rt.distance || 0), dur: Math.round(rt.duration || 0) });
+        const man = [];
+        (rt.legs || []).forEach((lg) => (lg.steps || []).forEach((st) => { const mv = st.maneuver || {}; if (!mv.location || mv.type === 'depart' || mv.type === 'arrive') return;
+          const md = mv.modifier || '', rb = mv.type === 'roundabout' || mv.type === 'rotary';
+          if (!rb && (md === 'straight' || !md)) return; // lurus / ganti nama jalan saja: tidak perlu dipandu
+          man.push({ lat: Math.round(mv.location[1] * 1e5) / 1e5, lon: Math.round(mv.location[0] * 1e5) / 1e5, m: md, rb: rb ? (mv.exit || 1) : 0, n: String(st.name || '').slice(0, 60) }); }));
+        const out = JSON.stringify({ man: man.slice(0, 80), pts: cs.map((c) => [Math.round(c[1] * 1e5) / 1e5, Math.round(c[0] * 1e5) / 1e5]), dist: Math.round(rt.distance || 0), dur: Math.round(rt.duration || 0) });
         try { await caches.default.put(ck, new Response(out, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' } })); } catch (e) { /* abaikan */ }
         return new Response(out, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
       }
