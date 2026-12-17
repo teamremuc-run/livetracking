@@ -42,3 +42,10 @@ Worker tidak membaca isi data Garmin; browser yang mengurainya. Maks 20 pelari p
 Format parameter `begin` masih diuji: buka `/api/debug?url=<link live>` dan lihat jumlah titik untuk begin ISO/epoch.
 Jika begin tidak didukung, aplikasi otomatis jatuh ke unduhan penuh tiap 5 menit untuk pelari itu.
 COROS: parser masih tebakan.
+
+
+## Rute jalan di Navigasi (openrouteservice)
+Garis kuning dan panduan belok menuju rute memakai openrouteservice lewat `/api/road`. Langkah:
+1. Daftar di https://openrouteservice.org dan buat kunci **Standard** (gratis; Directions 2.000 per hari, 40 per menit).
+2. Cloudflare Dashboard -> Workers & Pages -> Worker -> Settings -> Variables and Secrets -> tambah **Secret** bernama `ORS_KEY` berisi kunci itu. Jangan taruh di `wrangler.jsonc` atau repo.
+3. Tanpa `ORS_KEY` (atau kuota habis / layanan gagal) aplikasi tetap jalan: garis kuning menjadi garis lurus. Atribusi "Routing © openrouteservice" tampil di peta saat rute jalan dipakai.

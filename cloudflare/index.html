@@ -1727,7 +1727,7 @@
     nv.marker = nv.circle = nv.line = nv.tmark = null; nv.tkey = null; navSnapClear();
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* abaikan */ } nv.me = null; nv.sel = null; nv.rows = {}; nv.order = '';
     if (nv.wl) { try { nv.wl.release(); } catch (e) { /* abaikan */ } nv.wl = null; }
-    var pnl = $('navpanel'); if (pnl) pnl.hidden = true; var rcb = $('nv-recenter'); if (rcb) rcb.hidden = true; nv.snapView = false;
+    var pnl = $('navpanel'); if (pnl) pnl.hidden = true; var rcb = $('nv-recenter'); if (rcb) rcb.hidden = true; nv.snapView = false; if (nv.orsAttr) { map.attributionControl.removeAttribution(nv.orsAttr); nv.orsAttr = null; }
     var lst = $('nv-list'); if (lst) lst.textContent = '';
   }
   function navSetFollow(v) {
@@ -1892,7 +1892,7 @@
       .then(function (r) { if (!r.ok) throw new Error('road'); return r.json(); })
       .then(function (d) {
         if (id !== nv.roadReq || !nv.on) return;
-        nv.roadBusy = false; nv.roadState = 'ok';
+        nv.roadBusy = false; nv.roadState = 'ok'; if (!nv.orsAttr) { nv.orsAttr = '&middot; Routing &copy; <a href="https://openrouteservice.org/" target="_blank" rel="noopener">openrouteservice</a>'; map.attributionControl.addAttribution(nv.orsAttr); }
         if (!d || !d.pts || d.pts.length < 2) { nv.road = null; return; }
         var rp = [[me.lat, me.lon]].concat(d.pts, [[tgt.lat, tgt.lon]]), cum = [0], q;
         for (q = 1; q < rp.length; q++) cum.push(cum[q - 1] + hav({ lat: rp[q - 1][0], lon: rp[q - 1][1] }, { lat: rp[q][0], lon: rp[q][1] }));
@@ -1906,7 +1906,7 @@
       .catch(function () { if (id === nv.roadReq) { nv.roadBusy = false; nv.roadState = 'fail'; nv.road = null; nv.roadNext = Date.now() + 30000; nv.roadFrom = null; } });
   }
   function navSnapLine(pr, off) {
-    if (off <= NAV_OK) { navSnapClear(); nv.snapView = false; return; }
+    if (off <= NAV_OK) { navSnapClear(); if (nv.orsAttr) { map.attributionControl.removeAttribution(nv.orsAttr); nv.orsAttr = null; } nv.snapView = false; return; }
     var pts = [[nv.me.lat, nv.me.lon], [pr.lat, pr.lon]], straight = pts, label = fmtDist(off);
     navRoad(pr);
     if (navRoadOk(pr)) { pts = nv.road.pts; label = fmtDist(nv.road.dist) + ' via jalan'; }
