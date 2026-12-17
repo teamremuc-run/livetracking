@@ -25,5 +25,5 @@ r = await get('flat=abc&flon=112.65&tlat=-7.15&tlon=112.66'); ok(r.status === 40
 r = await get('flat=-7.16&flon=112.65&tlat=-5.0&tlon=112.66'); ok(r.status === 400, 'jarak > 100 km ditolak');
 mode = 'down'; r = await get('flat=-7.30&flon=112.70&tlat=-7.29&tlon=112.71'); ok(r.status === 502, 'ORS mati -> 502 (klien pakai garis lurus)');
 mode = 'quota'; r = await get('flat=-7.31&flon=112.70&tlat=-7.29&tlon=112.71'); ok(r.status === 429, 'kuota ORS habis (403) -> 429');
-env = {}; r = await get('flat=-7.32&flon=112.70&tlat=-7.29&tlon=112.71'); ok(r.status === 503, 'ORS_KEY kosong -> 503');
+env = {}; r = await get('flat=-7.32&flon=112.70&tlat=-7.29&tlon=112.71'); ok(r.status === 503 && (await r.json()).error.includes('ORS_KEY'), 'ORS_KEY kosong -> 503 dengan pesan jelas');
 console.log(fails ? fails + ' GAGAL' : 'SEMUA LULUS'); process.exit(fails ? 1 : 0);

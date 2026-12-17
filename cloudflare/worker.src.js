@@ -1965,7 +1965,7 @@ export default {
         if (a.concat(b).some((v) => isNaN(v)) || Math.abs(a[0]) > 90 || Math.abs(b[0]) > 90 || Math.abs(a[1]) > 180 || Math.abs(b[1]) > 180) return fail('Koordinat tidak valid', 400);
         const kx = Math.cos(a[0] * Math.PI / 180) * 111320, dxm = (b[1] - a[1]) * kx, dym = (b[0] - a[0]) * 111320;
         if (Math.sqrt(dxm * dxm + dym * dym) > 100000) return fail('Terlalu jauh', 400);
-        if (!env.ORS_KEY) return fail('ORS_KEY belum diisi', 503);
+        if (!env.ORS_KEY) return fail('ORS_KEY belum diisi di Cloudflare', 503);
         const ck = new Request('https://road.cache.local/ors/' + a.join(',') + '/' + b.join(','));
         try {
           const hit = await caches.default.match(ck);
@@ -1980,12 +1980,14 @@ export default {
             body: JSON.stringify({ coordinates: [[a[1], a[0]], [b[1], b[0]]], instructions: true, radiuses: [1000, 1000] })
           });
           clearTimeout(tm);
-          if (r.status === 403 || r.status === 429) return fail('Kuota openrouteservice habis / dibatasi', 429);
-          ors = r.ok ? await r.json() : null;
+          if (r.status === 401 || r.status === 403) return fail('Kunci ORS salah atau kuota harian habis', 429);
+          if (r.status === 429) return fail('Kuota per menit ORS terlampaui', 429);
+          if (!r.ok) { let m = ''; try { const j = await r.json(); m = (j.error && (j.error.message || j.error)) || ''; } catch (e) { /* abaikan */ } return fail('ORS ' + r.status + (m ? ': ' + String(m).slice(0, 80) : ''), 502); }
+          ors = await r.json();
         } catch (e) { ors = null; }
         const ft = ors && ors.features && ors.features[0];
         const cs0 = ft && ft.geometry && ft.geometry.coordinates;
-        if (!cs0 || cs0.length < 2) return fail('Rute jalan tidak tersedia', 502);
+        if (!cs0 || cs0.length < 2) return fail('ORS tidak mengembalikan rute', 502);
         const sm = (ft.properties && ft.properties.summary) || {};
         // Tipe langkah ORS: 0 kiri, 1 kanan, 2 tajam kiri, 3 tajam kanan, 4 serong kiri, 5 serong kanan, 7 masuk bundaran, 9 putar balik, 12 tetap kiri, 13 tetap kanan
         const MOD = { 0: 'left', 1: 'right', 2: 'sharp left', 3: 'sharp right', 4: 'slight left', 5: 'slight right', 9: 'uturn', 12: 'slight left', 13: 'slight right' };
