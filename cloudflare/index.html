@@ -1888,8 +1888,9 @@
     if (nv.roadBusy || now < (nv.roadNext || 0)) return;
     if (nv.roadFrom && hav(nv.roadFrom, me) < 100 && hav(nv.roadTo, tgt) < 100) return;
     nv.roadBusy = true; nv.roadState = nv.road ? 'ok' : 'load'; nv.roadNext = now + 10000; var id = ++nv.roadReq; nv.roadFrom = { lat: me.lat, lon: me.lon }; nv.roadTo = tgt;
-    fetch('/api/road?flat=' + me.lat.toFixed(5) + '&flon=' + me.lon.toFixed(5) + '&tlat=' + tgt.lat.toFixed(5) + '&tlon=' + tgt.lon.toFixed(5) + (nv.hdg != null && (nv.spd == null || nv.spd >= 5) ? '&hdg=' + Math.round(nv.hdg) : ''), { cache: 'no-store' })
-      .then(function (r) { if (r.ok) return r.json(); return r.json().catch(function () { return {}; }).then(function (e) { throw new Error(e.error || (r.status === 404 ? 'Worker belum diperbarui (/api/road tidak ada)' : 'server membalas ' + r.status)); }); })
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null, tmo = ctl ? setTimeout(function () { ctl.abort(); }, 12000) : 0;
+    fetch('/api/road?flat=' + me.lat.toFixed(5) + '&flon=' + me.lon.toFixed(5) + '&tlat=' + tgt.lat.toFixed(5) + '&tlon=' + tgt.lon.toFixed(5) + (nv.hdg != null && (nv.spd == null || nv.spd >= 5) ? '&hdg=' + Math.round(nv.hdg) : ''), { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { clearTimeout(tmo); if (r.ok) return r.json(); return r.json().catch(function () { return {}; }).then(function (e) { throw new Error(e.error || (r.status === 404 ? 'Worker belum diperbarui (/api/road tidak ada)' : 'server membalas ' + r.status)); }); })
       .then(function (d) {
         if (id !== nv.roadReq || !nv.on) return;
         nv.roadBusy = false; nv.roadState = 'ok'; if (!nv.orsAttr) { nv.orsAttr = '&middot; Routing &copy; <a href="https://openrouteservice.org/" target="_blank" rel="noopener">openrouteservice</a>'; map.attributionControl.addAttribution(nv.orsAttr); }
@@ -1903,13 +1904,17 @@
         nv.road = { pts: rp, dist: Math.max(d.dist, cum[cum.length - 1] * 0.9), cum: cum, man: mans };
         nv.snapAt = 0; navRender();
       })
-      .catch(function (e) { if (id === nv.roadReq) { nv.roadBusy = false; nv.roadState = 'fail'; nv.roadErr = (e && e.message) || 'gagal';  nv.road = null; nv.roadNext = Date.now() + 30000; nv.roadFrom = null; if (nv.on) navRender(); } });
+      .catch(function (e) { clearTimeout(tmo); if (e && e.name === 'AbortError') e = new Error('waktu habis'); if (id === nv.roadReq) { nv.roadBusy = false; nv.roadState = 'fail'; nv.roadErr = (e && e.message) || 'gagal';  nv.road = null; nv.roadNext = Date.now() + 30000; nv.roadFrom = null; if (nv.on) navRender(); } });
   }
   function navSnapLine(pr, off) {
     if (off <= NAV_OK) { navSnapClear(); if (nv.orsAttr) { map.attributionControl.removeAttribution(nv.orsAttr); nv.orsAttr = null; } nv.snapView = false; return; }
     var pts = [[nv.me.lat, nv.me.lon], [pr.lat, pr.lon]], straight = pts, label = fmtDist(off);
     navRoad(pr);
     if (navRoadOk(pr)) { pts = nv.road.pts; label = fmtDist(nv.road.dist) + ' via jalan'; }
+    else if (nv.roadState === 'fail') label += ' · jalan gagal: ' + String(nv.roadErr || '?').slice(0, 40);
+    else if (nv.roadState === 'load') label += ' · memuat jalan…';
+    else if (nv.road) label += ' · menghitung ulang jalan…';
+    else label += ' · jalan belum diminta';
     if (!nv.snap) {
       var o = { lineCap: 'round', lineJoin: 'round', interactive: false };
       nv.snap = {
