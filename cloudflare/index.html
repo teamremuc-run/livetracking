@@ -1888,7 +1888,7 @@
     if (nv.roadBusy || now < (nv.roadNext || 0)) return;
     if (nv.roadFrom && hav(nv.roadFrom, me) < 100 && hav(nv.roadTo, tgt) < 100) return;
     nv.roadBusy = true; nv.roadState = nv.road ? 'ok' : 'load'; nv.roadNext = now + 10000; var id = ++nv.roadReq; nv.roadFrom = { lat: me.lat, lon: me.lon }; nv.roadTo = tgt;
-    fetch('/api/road?flat=' + me.lat.toFixed(5) + '&flon=' + me.lon.toFixed(5) + '&tlat=' + tgt.lat.toFixed(5) + '&tlon=' + tgt.lon.toFixed(5), { cache: 'no-store' })
+    fetch('/api/road?flat=' + me.lat.toFixed(5) + '&flon=' + me.lon.toFixed(5) + '&tlat=' + tgt.lat.toFixed(5) + '&tlon=' + tgt.lon.toFixed(5) + (nv.hdg != null && (nv.spd == null || nv.spd >= 5) ? '&hdg=' + Math.round(nv.hdg) : ''), { cache: 'no-store' })
       .then(function (r) { if (r.ok) return r.json(); return r.json().catch(function () { return {}; }).then(function (e) { throw new Error(e.error || (r.status === 404 ? 'Worker belum diperbarui (/api/road tidak ada)' : 'server membalas ' + r.status)); }); })
       .then(function (d) {
         if (id !== nv.roadReq || !nv.on) return;

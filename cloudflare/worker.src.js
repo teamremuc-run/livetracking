@@ -1966,25 +1966,32 @@ export default {
         const kx = Math.cos(a[0] * Math.PI / 180) * 111320, dxm = (b[1] - a[1]) * kx, dym = (b[0] - a[0]) * 111320;
         if (Math.sqrt(dxm * dxm + dym * dym) > 100000) return fail('Terlalu jauh', 400);
         if (!env.ORS_KEY) return fail('ORS_KEY belum diisi di Cloudflare', 503);
-        const ck = new Request('https://road.cache.local/ors/' + a.join(',') + '/' + b.join(','));
+        // Arah gerak kendaraan (opsional): supaya titik awal menempel ke lajur yang searah, bukan lajur seberang (yang memaksa putar balik jauh)
+        const hv = parseFloat(u.searchParams.get('hdg')), hdg = isFinite(hv) && hv >= 0 && hv <= 360 ? Math.round(hv / 15) * 15 % 360 : null;
+        const ck = new Request('https://road.cache.local/ors/' + a.join(',') + '/' + b.join(',') + '/' + (hdg == null ? 'x' : hdg));
         try {
           const hit = await caches.default.match(ck);
           if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
         } catch (e) { /* cache tidak tersedia: lanjut */ }
         let ors = null;
-        try {
-          const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 7000);
-          const r = await fetch('https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson', {
-            method: 'POST', signal: ctl.signal,
-            headers: { Authorization: env.ORS_KEY, 'Content-Type': 'application/json', Accept: 'application/geo+json' },
-            body: JSON.stringify({ coordinates: [[a[1], a[0]], [b[1], b[0]]], instructions: true, radiuses: [1000, 1000] })
-          });
-          clearTimeout(tm);
-          if (r.status === 401 || r.status === 403) return fail('Kunci ORS salah atau kuota harian habis', 429);
-          if (r.status === 429) return fail('Kuota per menit ORS terlampaui', 429);
-          if (!r.ok) { let m = ''; try { const j = await r.json(); m = (j.error && (j.error.message || j.error)) || ''; } catch (e) { /* abaikan */ } return fail('ORS ' + r.status + (m ? ': ' + String(m).slice(0, 80) : ''), 502); }
-          ors = await r.json();
-        } catch (e) { ors = null; }
+        for (const useHdg of hdg == null ? [false] : [true, false]) {
+          try {
+            const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 7000);
+            const payload = { coordinates: [[a[1], a[0]], [b[1], b[0]]], instructions: true, radiuses: [1000, 1000] };
+            if (useHdg) payload.bearings = [[hdg, 50], []];
+            const r = await fetch('https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson', {
+              method: 'POST', signal: ctl.signal,
+              headers: { Authorization: env.ORS_KEY, 'Content-Type': 'application/json', Accept: 'application/geo+json' },
+              body: JSON.stringify(payload)
+            });
+            clearTimeout(tm);
+            if (r.status === 401 || r.status === 403) return fail('Kunci ORS salah atau kuota harian habis', 429);
+            if (r.status === 429) return fail('Kuota per menit ORS terlampaui', 429);
+            if (!r.ok) { if (useHdg) continue; /* coba lagi tanpa arah */ let m = ''; try { const j = await r.json(); m = (j.error && (j.error.message || j.error)) || ''; } catch (e) { /* abaikan */ } return fail('ORS ' + r.status + (m ? ': ' + String(m).slice(0, 80) : ''), 502); }
+            ors = await r.json();
+            if (ors && ors.features && ors.features[0]) break;
+          } catch (e) { ors = null; }
+        }
         const ft = ors && ors.features && ors.features[0];
         const cs0 = ft && ft.geometry && ft.geometry.coordinates;
         if (!cs0 || cs0.length < 2) return fail('ORS tidak mengembalikan rute', 502);

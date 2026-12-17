@@ -9,6 +9,7 @@ let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('  GAGAL: '
 const cache = new Map(); globalThis.caches = { default: { match: async (k) => (cache.has(k.url) ? new Response(cache.get(k.url)) : undefined), put: async (k, r) => { cache.set(k.url, await r.text()); } } };
 let hits = 0, lastReq = null, mode = 'ok';
 globalThis.fetch = async (url, init) => { url = String(url); if (!url === 'https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson') return new Response('?', { status: 404 }); hits++; lastReq = { url, init };
+  if (mode === 'nobear' && JSON.parse(init.body).bearings) return new Response(JSON.stringify({ error: { code: 2010, message: 'Could not find routable point' } }), { status: 404 });
   if (mode === 'down') return new Response('x', { status: 503 });
   if (mode === 'quota') return new Response('{}', { status: 403 });
   const cs = []; for (let i = 0; i < 1000; i++) cs.push([112.65 + i * 1e-5, -7.16 + i * 1e-5]);
@@ -23,6 +24,11 @@ ok(d.man.length === 3 && d.man[0].m === 'left' && d.man[0].n === 'Jl. Uji' && d.
 await get('flat=-7.16&flon=112.65&tlat=-7.15&tlon=112.66'); ok(hits === 1, 'permintaan sama dilayani dari cache (ORS dipanggil ' + hits + 'x)');
 r = await get('flat=abc&flon=112.65&tlat=-7.15&tlon=112.66'); ok(r.status === 400, 'koordinat tidak valid ditolak');
 r = await get('flat=-7.16&flon=112.65&tlat=-5.0&tlon=112.66'); ok(r.status === 400, 'jarak > 100 km ditolak');
+mode = 'ok'; hits = 0; r = await get('flat=-7.40&flon=112.70&tlat=-7.39&tlon=112.71&hdg=92'); d = await r.json();
+{ const bb = JSON.parse(lastReq.init.body).bearings; ok(r.status === 200 && bb && bb[0][0] === 90 && bb[0][1] === 50 && bb[1].length === 0, 'arah gerak (92 -> 90) dikirim sebagai bearings ke ORS'); }
+mode = 'nobear'; hits = 0; r = await get('flat=-7.41&flon=112.70&tlat=-7.40&tlon=112.71&hdg=180'); d = await r.json();
+ok(r.status === 200 && hits === 2 && !JSON.parse(lastReq.init.body).bearings && d.pts.length > 2, 'bearings ditolak ORS -> ulangi tanpa arah & tetap dapat rute');
+r = await get('flat=-7.41&flon=112.70&tlat=-7.40&tlon=112.71&hdg=abc'); ok(r.status === 200, 'hdg tidak valid diabaikan');
 mode = 'down'; r = await get('flat=-7.30&flon=112.70&tlat=-7.29&tlon=112.71'); ok(r.status === 502, 'ORS mati -> 502 (klien pakai garis lurus)');
 mode = 'quota'; r = await get('flat=-7.31&flon=112.70&tlat=-7.29&tlon=112.71'); ok(r.status === 429, 'kuota ORS habis (403) -> 429');
 env = {}; r = await get('flat=-7.32&flon=112.70&tlat=-7.29&tlon=112.71'); ok(r.status === 503 && (await r.json()).error.includes('ORS_KEY'), 'ORS_KEY kosong -> 503 dengan pesan jelas');
