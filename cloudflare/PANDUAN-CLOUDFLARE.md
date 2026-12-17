@@ -46,6 +46,6 @@ COROS: parser masih tebakan.
 
 ## Rute jalan di Navigasi (openrouteservice)
 Garis kuning dan panduan belok menuju rute memakai openrouteservice lewat `/api/road`. Langkah:
-1. Daftar di https://openrouteservice.org dan buat kunci **Standard** (gratis; Directions 2.000 per hari, 40 per menit).
+1. Daftar di https://account.heigit.org (akun openrouteservice) dan buat kunci **Standard** (gratis; menurut halaman plans Directions 2.000 per hari, 40 per menit; cek angka terbaru di akun). Worker memanggil `api.heigit.org/openrouteservice` karena `api.openrouteservice.org` sudah dimatikan sejak 24 Nov 2026; kunci lama tetap berlaku.
 2. Cloudflare Dashboard -> Workers & Pages -> Worker -> Settings -> Variables and Secrets -> tambah **Secret** bernama `ORS_KEY` berisi kunci itu. Jangan taruh di `wrangler.jsonc` atau repo.
 3. Tanpa `ORS_KEY` (atau kuota habis / layanan gagal) aplikasi tetap jalan: garis kuning menjadi garis lurus. Atribusi "Routing © openrouteservice" tampil di peta saat rute jalan dipakai.

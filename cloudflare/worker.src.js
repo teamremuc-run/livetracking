@@ -1958,7 +1958,7 @@ export default {
         const showRoutes = admin || useGpx; // tamu tidak menerima rute bila admin mematikan GPX
         return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? emailOn(st.settings, st.active) : undefined, emailManual: admin ? !!(st.settings && st.settings.emailOverride && st.settings.emailOverride.base === emailAuto(st.active)) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, secWarn: admin ? secWarn(env) : undefined, cfgVer: (st.settings && st.settings.cfgVer) || 0, interval: (st.settings && st.settings.interval) || 30, corosFast: !!(st.settings && st.settings.corosFast), active: st.active || [], events: st.events || [] });
       }
-      // Rute jalan (mobil) dari posisi tamu ke titik rute GPX terdekat, lewat openrouteservice (kunci di secret ORS_KEY). Koordinat dibulatkan (~11 m) agar bisa di-cache; hasil disimpan 60 dtk.
+      // Rute jalan (mobil) dari posisi tamu ke titik rute GPX terdekat, lewat openrouteservice di api.heigit.org (host api.openrouteservice.org sudah dimatikan 24 Nov 2026; kunci di secret ORS_KEY). Koordinat dibulatkan (~11 m) agar bisa di-cache; hasil disimpan 60 dtk.
       if (u.pathname === '/api/road') {
         const num = (k) => { const v = parseFloat(u.searchParams.get(k)); return isFinite(v) ? Math.round(v * 1e4) / 1e4 : NaN; };
         const a = [num('flat'), num('flon')], b = [num('tlat'), num('tlon')];
@@ -1974,7 +1974,7 @@ export default {
         let ors = null;
         try {
           const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 7000);
-          const r = await fetch('https://api.openrouteservice.org/v2/directions/driving-car/geojson', {
+          const r = await fetch('https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson', {
             method: 'POST', signal: ctl.signal,
             headers: { Authorization: env.ORS_KEY, 'Content-Type': 'application/json', Accept: 'application/geo+json' },
             body: JSON.stringify({ coordinates: [[a[1], a[0]], [b[1], b[0]]], instructions: true, radiuses: [1000, 1000] })

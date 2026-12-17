@@ -8,7 +8,7 @@ const worker = (await import(pathToFileURL(path.join(tmp, 'worker.mjs')).href)).
 let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('  GAGAL: ' + m); } else console.log('  ok: ' + m); };
 const cache = new Map(); globalThis.caches = { default: { match: async (k) => (cache.has(k.url) ? new Response(cache.get(k.url)) : undefined), put: async (k, r) => { cache.set(k.url, await r.text()); } } };
 let hits = 0, lastReq = null, mode = 'ok';
-globalThis.fetch = async (url, init) => { url = String(url); if (!url.startsWith('https://api.openrouteservice.org/')) return new Response('?', { status: 404 }); hits++; lastReq = { url, init };
+globalThis.fetch = async (url, init) => { url = String(url); if (!url === 'https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson') return new Response('?', { status: 404 }); hits++; lastReq = { url, init };
   if (mode === 'down') return new Response('x', { status: 503 });
   if (mode === 'quota') return new Response('{}', { status: 403 });
   const cs = []; for (let i = 0; i < 1000; i++) cs.push([112.65 + i * 1e-5, -7.16 + i * 1e-5]);
