@@ -35,4 +35,13 @@ m.set('settings', Object.assign(m.get('settings') || {}, { emailOverride: { val:
 ok(await on() === true, 'pengaturan manual lama yang tersimpan diabaikan');
 m.set('evs', [{ id: 'g1', name: 'G', cat: 'G', status: 'scheduled', startAt: Date.now() + 45 * 60e3, grp: { id: 'g', name: 'G', wb: 60, wa: 30 } }]);
 ok(await on() === true, 'jendela kategori 60 menit dipakai juga oleh /api/script');
+const x = { tail: [], cum: 0, lastT: 0, last: null };
+const pt = (min, lat) => mod.Store.__test.addPoint(x, { t: min * 60000, lat, lon: 112, alt: 0, hr: 0, speed: 0, dist: 0 });
+pt(1, -7.5); pt(5, -7.5001); pt(12, -7.5002);
+ok(x.mt === 60000, 'gerak di bawah 50 m tidak dianggap bergerak');
+pt(13, -7.51);
+ok(x.mt === 13 * 60000, 'pindah lebih dari 50 m memperbarui waktu gerak');
+m.set('settings', {});
+await on();
+ok(m.get('settings').emailScriptSeen > 0, 'cek saklar mencatat kontak script');
 process.exit(fails ? 1 : 0);

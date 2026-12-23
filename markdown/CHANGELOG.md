@@ -4,6 +4,13 @@ Catatan keputusan arsitektur (Architectural Decision Records) dan riwayat peruba
 
 ## 1. Riwayat Perubahan (Changelog)
 
+### Auto follow lewati pelari berhenti, status script email, rapikan repo — 2026-12-23
+
+- Auto follow melewati pelari yang tidak bergerak lebih dari 50 m selama 10 menit, dan memantaunya lagi setelah bergerak.
+- Panel antrean menampilkan alasan script email menyala/mati dan kapan script terakhir menghubungi server.
+- Log `Code.gs` membedakan gagal cek saklar (HTTP 401/404/503) dari saklar mati.
+- `.wrangler/` dan salinan ganda `cloudflare/cloudflare/` dihapus dari repo.
+
 ### Perbaikan saklar manual script email — 2026-12-23
 
 - Mati/nyala manual hanya berlaku selama daftar dan status event tidak berubah; tidak lagi terbawa ke event berikutnya.

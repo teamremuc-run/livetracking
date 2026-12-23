@@ -158,6 +158,7 @@ Pembaca titik GPS yang dipakai baik di Durable Object (server) maupun browser:
 | `OFF_ALERT_M` | 2000 m | Peringatan keluar jalur |
 | `OFF_CLEAR_M` | 1500 m | Kembali ke jalur (hysteresis) |
 | `OFF_CONFIRM` | 2 | Pengecekan berturut-turut sebelum alarm |
+| `MOVE_R` | 50 | Meter; perpindahan minimum agar pelari dianggap bergerak |
 | `EMAIL_LEAD_MIN` | 30 | Menit sebelum start untuk nyalakan script email |
 | `MAX_SUBREQ` | 48 | Batas subrequest per permintaan Worker |
 | Pending maks | 200 | Antrean email |

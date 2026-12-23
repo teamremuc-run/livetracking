@@ -21,8 +21,14 @@ function processLiveTrackEmails() {
   // Saklar dari panel admin ("Aktifkan script Google email"). Mati = langsung berhenti, Gmail tidak disentuh.
   try {
     const st = UrlFetchApp.fetch(base + '/api/script', { headers: { Authorization: 'Bearer ' + secret }, muteHttpExceptions: true });
-    if (st.getResponseCode() !== 200 || !JSON.parse(st.getContentText()).enabled) {
-      Logger.log('Script dimatikan dari panel admin (HTTP ' + st.getResponseCode() + '), dilewati.');
+    const status = st.getResponseCode();
+    if (status !== 200) {
+      const hints = { 401: 'INGEST_SECRET tidak sama dengan yang di Worker', 404: 'WORKER_URL salah', 503: 'INGEST_SECRET belum diisi di Worker' };
+      Logger.log('Gagal cek saklar (HTTP ' + status + '): ' + (hints[status] || st.getContentText().slice(0, 200)));
+      return;
+    }
+    if (!JSON.parse(st.getContentText()).enabled) {
+      Logger.log('Script sedang mati (saklar di panel admin atau belum waktunya event), dilewati.');
       return;
     }
   } catch (e) {

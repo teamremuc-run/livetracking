@@ -949,7 +949,7 @@
     <section id="pend" hidden class="setsec">
       <h3>Antrean dari email <span id="mail-badge" class="stats"></span></h3>
       <div class="stats row" style="margin-bottom:6px;align-items:center;gap:8px">
-        <button id="mail-btn" type="button" title="Mode otomatis: menyala saat ada event berjalan, mati saat tidak ada. Toggle ini menimpa mode otomatis sampai event berikutnya mulai atau selesai.">Matikan script</button>
+        <button id="mail-btn" type="button" title="Mode otomatis: menyala saat ada event berjalan atau menjelang start. Toggle ini menimpa mode otomatis sampai daftar atau status event berubah.">Matikan script</button>
         <span id="mail-info"></span>
       </div>
       <div class="stats" id="pend-hint" style="margin-bottom:6px"></div>
@@ -3304,14 +3304,23 @@
     });
   }
   var mailOn = false;
+  function mailReason(on, manual) {
+    if (manual) return (on ? 'Dinyalakan' : 'Dimatikan') + ' manual; kembali otomatis saat daftar atau status event berubah.';
+    var run = activeList.filter(function (e) { return e.status === 'running'; })[0];
+    if (run) return 'Otomatis: menyala karena event "' + run.name + '" berjalan.';
+    var next = activeList.filter(function (e) { return e.status === 'scheduled' && e.startAt; }).map(function (e) {
+      return { e: e, at: e.startAt - Math.max(30, (e.grp && e.grp.wb) || 0) * 60000 };
+    }).sort(function (a, b) { return a.at - b.at; })[0];
+    if (!next) return 'Otomatis: mati karena tidak ada event berjalan atau terjadwal.';
+    return on ? 'Otomatis: menyala menjelang event "' + next.e.name + '" (mulai ' + fmtTime(next.e.startAt) + ').'
+      : 'Otomatis: mati; menyala ' + fmtTime(next.at) + ' untuk event "' + next.e.name + '".';
+  }
   function renderMailScript(on, seen, manual) {
     mailOn = on;
     var b = $('mail-btn');
     if (b) { b.textContent = on ? 'Matikan script' : 'Nyalakan script'; b.classList.toggle('primary', !on); }
     $('mail-badge').textContent = on ? '· script aktif' : '· script mati';
-    var why = manual ? 'Diatur manual; kembali otomatis saat event berikutnya mulai atau selesai.'
-      : on ? 'Otomatis: menyala selama ada event berjalan.' : 'Otomatis: mati karena tidak ada event berjalan; menyala sendiri saat event dimulai.';
-    $('mail-info').textContent = why + (on ? (seen ? ' Terakhir dihubungi script: ' + fmtTime(seen) + '.' : ' Menunggu script Google menghubungi server (maks. 1 menit).') : '');
+    $('mail-info').textContent = mailReason(on, manual) + (seen ? ' Terakhir dihubungi script: ' + fmtTime(seen) + '.' : ' Script Google belum pernah menghubungi server.');
   }
   var pendOpened = false;
   function renderPending(items) {
@@ -3622,7 +3631,7 @@
         var x = rs[r.id];
         if (!x) { r.status = 'waiting'; r.message = eventInfo ? 'Menunggu data pertama' : 'Belum ada event berjalan'; r.last = null; return; }
         r.status = x.status; r.message = x.message || ''; r.src = x.src; r.note = x.note || '';
-        r.fetchedAt = x.fetchedAt; r.count = x.count; r.km = x.km || 0; r.last = x.last; r.pace = x.pace || null; r.cp = x.cp || {};
+        r.fetchedAt = x.fetchedAt; r.count = x.count; r.km = x.km || 0; r.last = x.last; r.pace = x.pace || null; r.cp = x.cp || {}; r.mt = x.mt || 0;
         if (x.last) pushPoint(r, x.last);
         mergeSplits(r);
         draw(r);
@@ -4724,11 +4733,22 @@
     else map.panTo(ll, { animate: true, duration: 0.45, noMoveStart: true });
   }
   function followPos(r) { return viewing && replayT !== null ? posAt(r, replayT) : lastOf(r); }
+  var STOP_MS = 10 * 60000, STOP_R = 50;
+  function followStopped(r) {
+    if (viewing) {
+      if (replayT === null) return false;
+      var now = posAt(r, replayT), before = posAt(r, replayT - STOP_MS);
+      return !!(now && before && hav(now, before) <= STOP_R);
+    }
+    var last = lastOf(r), since = r.mt || (last && last.t);
+    return !!since && Date.now() - since >= STOP_MS;
+  }
   function followStep(first) { // pindah ke pelari berikutnya yang punya posisi (urutan = papan peringkat)
-    var cand = lbRows().map(function (x) { return x.r; }).filter(function (r) { return followPos(r); });
-    if (!cand.length) { follow.rid = null; follow.nextAt = Date.now() + 2000; return; }
-    var i = -1; cand.forEach(function (r, k) { if (r.id === follow.rid) i = k; });
-    var nx = cand[first && i < 0 ? 0 : (i + 1) % cand.length];
+    var all = lbRows().map(function (x) { return x.r; }).filter(function (r) { return followPos(r); });
+    var i = -1; all.forEach(function (r, k) { if (r.id === follow.rid) i = k; });
+    var order = all.slice(i + 1).concat(all.slice(0, i + 1));
+    var nx = order.filter(function (r) { return !followStopped(r); })[0];
+    if (!nx) { follow.rid = null; follow.nextAt = Date.now() + 2000; renderLeaderboard(); return; }
     follow.rid = nx.id; follow.nextAt = Date.now() + FOLLOW_MS;
     var p = followPos(nx);
     if (p) followCenter(p, true);
@@ -4742,7 +4762,7 @@
     followBtn.title = follow.on ? 'Matikan auto follow' : 'Auto follow: peta bergantian mengikuti pelari tiap 10 detik';
     if (!follow.on) { followLbl.textContent = 'Auto follow'; followNum.textContent = ''; followFill.style.width = '0'; return; }
     var paused = viewing && !replayTimer;
-    followLbl.textContent = r ? (paused ? '⏸ Jeda: ' : 'Mengikuti: ') + (r.name || 'Pelari') : 'Mencari pelari…';
+    followLbl.textContent = r ? (paused ? '⏸ Jeda: ' : 'Mengikuti: ') + (r.name || 'Pelari') : (runners.some(function (x) { return followPos(x) && followStopped(x); }) ? 'Menunggu pelari bergerak' : 'Mencari pelari…');
     var left = Math.max(0, follow.nextAt - Date.now());
     followNum.textContent = r ? Math.ceil(left / 1000) + ' dtk' : '';
     followFill.style.width = r ? Math.round((1 - left / FOLLOW_MS) * 100) + '%' : '0';
@@ -4755,8 +4775,8 @@
     if (Date.now() >= follow.nextAt) followStep(false);
     else {
       var r = follow.rid && runners.filter(function (x) { return x.id === follow.rid; })[0], p = r && followPos(r);
-      if (p) followCenter(p, false);
-      else if (!r || !p) followStep(false);
+      if (p && !followStopped(r)) followCenter(p, false);
+      else followStep(false);
     }
     followUI();
   }, 500);

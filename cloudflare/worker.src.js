@@ -530,7 +530,7 @@ function carryRs(old) {
   const nx = newRs();
   nx.cn = (old.cn || 0) + 1;
   if (old.t0 !== undefined && old.last) {
-    nx.cum = old.cum || 0; nx.last = old.last; nx.lastT = old.lastT; nx.t0 = old.t0; nx.pd = old.pd || 0; nx.mov = old.mov || 0;
+    nx.cum = old.cum || 0; nx.last = old.last; nx.lastT = old.lastT; nx.t0 = old.t0; nx.pd = old.pd || 0; nx.mov = old.mov || 0; nx.ap = old.ap; nx.mt = old.mt;
     nx.laps = old.laps || []; nx.lapT = old.lapT; nx.lapN = old.lapN || 0; nx.win = []; nx.doff = old.pd || 0; nx.resume = true;
     if (old.cp) nx.cp = old.cp; // waktu lewat checkpoint & penanda cutoff tidak hilang saat pelari memulai ulang
     if (old.cut) nx.cut = old.cut;
@@ -636,6 +636,7 @@ function markCp(x, cps, t, lat, lon) {
     if (hav(lat, lon, c.lat, c.lon) <= CP_R) (x.cp = x.cp || {})[c.id] = t;
   }
 }
+const MOVE_R = 50;
 function addPoint(x, p) {
   const prev = x.last; let pT = x.lastT;
   if (x.doff && p.dist > 0) p = Object.assign({}, p, { dist: p.dist + x.doff }); // sesi lanjutan: jarak perangkat dimulai dari 0 lagi
@@ -643,6 +644,7 @@ function addPoint(x, p) {
   x.last = [p.t, +p.lat.toFixed(6), +p.lon.toFixed(6), p.alt, p.hr, p.speed, p.dist];
   x.tail.push(x.last);
   x.lastT = p.t;
+  if (!x.ap || hav(x.ap[0], x.ap[1], p.lat, p.lon) > MOVE_R) { x.ap = [x.last[1], x.last[2]]; x.mt = p.t; }
   const d = Math.max(x.pd || 0, p.dist > 0 ? p.dist : x.cum);
   if (x.t0 === undefined) { // titik pertama (atau baris lama sebelum fitur ini): statistik mulai dari sini
     x.t0 = p.t; x.pd = d; x.mov = 0; x.laps = []; x.lapT = p.t; x.lapN = Math.floor(d / 1000); x.win = [[p.t, d]];
@@ -1392,7 +1394,7 @@ export class Store {
           if (ev.status !== 'running') continue;
           const live = await this.getLive(ev.id);
           for (const [id, x] of Object.entries(live.runners)) {
-            rs[id] = { status: x.status, message: x.message, src: x.src, note: x.note || '', fetchedAt: x.fetchedAt, count: x.count, km: kmOf(x), last: lastObj(x.last), pace: paceOf(x), cp: x.cp || {} };
+            rs[id] = { status: x.status, message: x.message, src: x.src, note: x.note || '', fetchedAt: x.fetchedAt, count: x.count, km: kmOf(x), last: lastObj(x.last), pace: paceOf(x), cp: x.cp || {}, mt: x.mt || 0 };
           }
           upd = Math.max(upd, live.updatedAt || 0);
         }
@@ -1700,6 +1702,10 @@ export class Store {
         const auto = await this.autoApprove();
         return out({ ok: true, queued, dup, invalid, pruned, auto, markRead, alerts: ((await s.get('alerts')) || []).slice(0, 20) });
       }
+      case 'scriptPing': {
+        settings.emailScriptSeen = Date.now(); await s.put('settings', settings);
+        return out({ ok: true });
+      }
       case 'ackAlerts': {
         const ids = new Set(Array.isArray(b.ids) ? b.ids.map(String) : []);
         await s.put('alerts', ((await s.get('alerts')) || []).filter((a) => !ids.has(a.id)));
@@ -1912,6 +1918,7 @@ export default {
         const h0 = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
         if (!safeEq(h0, env.INGEST_SECRET)) { await new Promise((r) => setTimeout(r, 600)); return fail('Unauthorized', 401); }
         const st0 = await getState(env, true);
+        if (Date.now() - ((st0.settings && st0.settings.emailScriptSeen) || 0) > 5 * 60000) { await storeCall(env, { op: 'scriptPing' }); STATE = null; }
         return jsonRes({ enabled: emailOn(st0.settings, st0.active) });
       }
       if (request.method === 'POST' && (u.pathname === '/api/ingest' || u.pathname === '/' || u.pathname === '/api/sync' || u.pathname === '/api/ack')) {
