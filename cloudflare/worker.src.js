@@ -552,11 +552,12 @@ const emailAuto = (list, now) => {
 };
 // Saklar manual (toggle) menimpa mode otomatis, tetapi hanya selama status otomatis belum berubah:
 // begitu event mulai/selesai (status otomatis berganti), penimpaan kedaluwarsa dan mode otomatis berlaku lagi.
+const emailSig = (list) => (list || []).map((e) => e.id + ':' + e.status).sort().join(',');
 const emailOn = (settings, list) => {
   const auto = emailAuto(list), o = settings && settings.emailOverride;
-  return o && o.base === auto ? !!o.val : auto;
+  return o && o.base === auto && o.sig === emailSig(list) ? !!o.val : auto;
 };
-const pubEvent = (ev) => ev ? { id: ev.id, name: ev.name, status: ev.status, startedAt: ev.startedAt || null, startAt: ev.startAt || null, endAt: ev.endAt || null, endedAt: ev.endedAt || null, grp: ev.grp ? { id: ev.grp.id, name: ev.grp.name } : null, cat: ev.cat || null, cot: ev.cot || null } : null;
+const pubEvent = (ev) => ev ? { id: ev.id, name: ev.name, status: ev.status, startedAt: ev.startedAt || null, startAt: ev.startAt || null, endAt: ev.endAt || null, endedAt: ev.endedAt || null, grp: ev.grp ? { id: ev.grp.id, name: ev.grp.name, wb: ev.grp.wb } : null, cat: ev.cat || null, cot: ev.cot || null } : null;
 function lastObj(a) { return a ? { t: a[0], lat: a[1], lon: a[2], alt: a[3], hr: a[4], speed: a[5], dist: a[6] } : null; }
 function thin(arr, max) {
   if (arr.length <= max) return arr;
@@ -936,6 +937,14 @@ export class Store {
   // Event lain tidak pernah ikut menerima permintaan yang sama (satu permintaan -> satu pelari -> satu event).
   // Jika event tujuan punya rute GPX, lokasi pelari baru dicek (verifyNew). Yang perlu keputusan manual (nama mirip pelari di event tujuan,
   // nama tidak dikenali, tidak ada event tujuan) tetap di antrean dengan alasan di p.why; log hanya ditulis saat alasannya berubah.
+  async saveEvs(list) {
+    await this.s.put('evs', list);
+    const st = await this.s.get('settings');
+    if (st && st.emailOverride && st.emailOverride.sig !== emailSig(list)) {
+      st.emailOverride = null;
+      await this.s.put('settings', st);
+    }
+  }
   async autoApprove() {
     const s = this.s;
     const pending = (await s.get('pending')) || [];
@@ -1217,7 +1226,7 @@ export class Store {
     }
     ev.cps = (await s.get('cps:' + ev.id)) || [];
     ev.status = 'finished'; ev.endedAt = Date.now();
-    await s.put('evs', evs0.filter((e) => e.id !== ev.id));
+    await this.saveEvs(evs0.filter((e) => e.id !== ev.id));
     await s.put('runners', all.filter((q) => q.eventId !== ev.id));
     await s.put('ev:' + ev.id, ev);
     const events = (await s.get('events')) || [];
@@ -1318,7 +1327,7 @@ export class Store {
         await this.notify('Event dimulai', ev.name + ' sedang berjalan', 'ev-start-' + ev.id);
       }
     }
-    if (started) { await s.put('evs', evs); await this.autoApprove(); }
+    if (started) { await this.saveEvs(evs); await this.autoApprove(); }
     const running = evs.filter((e) => e.status === 'running');
     if (running.length) {
       try { await this.collectAll(running); } catch (e) { await s.put('lastError', String((e && e.message) || e) + ' @' + new Date().toISOString()); }
@@ -1433,13 +1442,13 @@ export class Store {
         if (adopted) await s.put('runners', runners);
         if (startAt > now + 5000) { // timer mulai: server menunggu sampai waktunya
           evs.push({ id, name, status: 'scheduled', startAt, endAt: endAt || null });
-          await s.put('evs', evs);
+          await this.saveEvs(evs);
           await this.qlog('event', 'Event "' + name + '" dijadwalkan ' + new Date(startAt).toISOString());
           await this.rearm();
           return out({ ok: true, id, scheduled: true });
         }
         evs.push({ id, name, status: 'running', startedAt: now, endAt: endAt || null });
-        await s.put('evs', evs);
+        await this.saveEvs(evs);
         await this.putLive(id, { runners: {} });
         await this.qlog('event', 'Event "' + name + '" dimulai (' + evs.filter((e) => e.status === 'running').length + ' event berjalan)');
         await this.notify('Event dimulai', name + ' sedang berjalan', 'ev-start-' + id);
@@ -1481,7 +1490,7 @@ export class Store {
           else { m.status = 'running'; m.startedAt = now; delete m.startAt; }
           evs.push(m);
         }
-        await s.put('evs', evs);
+        await this.saveEvs(evs);
         for (const m of made) if (m.status === 'running') await this.putLive(m.id, { runners: {} });
         await this.qlog('event', 'Event lanjutan "' + gname + '" dibuat: ' + made.map((m) => m.cat + ' (' + (m.status === 'scheduled' ? 'start ' + new Date(m.startAt).toISOString() : 'berjalan') + ', COT ' + m.cot + ' jam)').join(', '));
         await this.rearm();
@@ -1513,7 +1522,7 @@ export class Store {
           ev.endAt = endAt || null;
         }
         if (startNow) { ev.status = 'running'; ev.startedAt = now; delete ev.startAt; await this.putLive(ev.id, { runners: {} }); }
-        await s.put('evs', evs);
+        await this.saveEvs(evs);
         await this.qlog('event', 'Event "' + ev.name + '" diubah' + (startNow ? ' dan dimulai sekarang' : ''));
         if (startNow) await this.notify('Event dimulai', ev.name + ' sedang berjalan', 'ev-start-' + ev.id);
         if (startNow) { await this.autoApprove(); await s.setAlarm(now + 500); } else await this.rearm();
@@ -1583,7 +1592,7 @@ export class Store {
         if (ev.status === 'scheduled') { // batalkan jadwal
           for (const r of runners) if (r.eventId === ev.id) r.eventId = null;
           await s.put('runners', runners);
-          await s.put('evs', evs.filter((e) => e.id !== ev.id));
+          await this.saveEvs(evs.filter((e) => e.id !== ev.id));
           await this.qlog('event', 'Jadwal event "' + ev.name + '" dibatalkan');
           await this.rearm();
           return out({ ok: true, cancelled: true });
@@ -1600,7 +1609,7 @@ export class Store {
         await s.delete('routes:' + id); await s.delete('primary:' + id); await s.delete('cps:' + id);
         await this.dropLive(id); await s.delete('ev:' + id);
         await s.put('events', ((await s.get('events')) || []).filter((e) => e.id !== id));
-        if (act) { await s.put('evs', evs.filter((e) => e.id !== id)); await s.put('runners', runners.filter((r) => r.eventId !== id)); await this.rearm(); }
+        if (act) { await this.saveEvs(evs.filter((e) => e.id !== id)); await s.put('runners', runners.filter((r) => r.eventId !== id)); await this.rearm(); }
         return out({ ok: true });
       }
       case 'setSettings': {
@@ -1616,7 +1625,7 @@ export class Store {
         }
         if (b.emailScript !== undefined) { // toggle script Google email: menimpa mode otomatis sampai event berikutnya mulai/selesai
           const auto = emailAuto(evs), val = !!b.emailScript;
-          settings.emailOverride = val === auto ? null : { val, base: auto };
+          settings.emailOverride = val === auto ? null : { val, base: auto, sig: emailSig(evs) };
           await this.qlog('auto', 'Script Google email ' + (val ? 'DIAKTIFKAN' : 'DIMATIKAN') + ' oleh admin' + (val === auto ? ' (kembali otomatis)' : ' (manual)'));
         }
         if (b.autoEventId !== undefined) { // event tujuan terima-otomatis: '' = otomatis (berjalan tertua), 'off' = mati, atau id event aktif
@@ -1723,7 +1732,7 @@ export class Store {
           if (evs.some((e) => e.name.toLowerCase() === nn.toLowerCase())) return bad('Sudah ada event aktif bernama "' + nn + '": pilih event itu');
           const nev = { id: newId(), name: nn, status: 'running', startedAt: Date.now(), endAt: null };
           evs.push(nev);
-          await s.put('evs', evs);
+          await this.saveEvs(evs);
           await this.putLive(nev.id, { runners: {} });
           for (const r of runners) if (!r.eventId) r.eventId = nev.id; // pelari lama tanpa event ikut event baru
           await this.qlog('event', 'Event "' + nn + '" dibuat dari antrean dan langsung dimulai');
@@ -1956,7 +1965,7 @@ export default {
         const runners = admin ? st.runners : st.runners.filter((r) => !r.chk).map((r) => ({ id: r.id, name: r.name, color: r.color, eventId: r.eventId, moves: r.moves || [] }));
         const useGpx = !(st.settings && st.settings.useGpx === false);
         const showRoutes = admin || useGpx; // tamu tidak menerima rute bila admin mematikan GPX
-        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? emailOn(st.settings, st.active) : undefined, emailManual: admin ? !!(st.settings && st.settings.emailOverride && st.settings.emailOverride.base === emailAuto(st.active)) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, secWarn: admin ? secWarn(env) : undefined, cfgVer: (st.settings && st.settings.cfgVer) || 0, interval: (st.settings && st.settings.interval) || 30, corosFast: !!(st.settings && st.settings.corosFast), active: st.active || [], events: st.events || [] });
+        return jsonRes({ admin, runners, pending: admin ? (st.pending || []) : undefined, qlog: admin ? (st.qlog || []) : undefined, useGpx, evRoutes: showRoutes ? st.evRoutes : {}, autoEventId: admin ? ((st.settings && st.settings.autoEventId) || '') : undefined, emailScript: admin ? emailOn(st.settings, st.active) : undefined, emailManual: admin ? !!(st.settings && st.settings.emailOverride && st.settings.emailOverride.base === emailAuto(st.active) && st.settings.emailOverride.sig === emailSig(st.active)) : undefined, emailScriptSeen: admin ? ((st.settings && st.settings.emailScriptSeen) || 0) : undefined, secWarn: admin ? secWarn(env) : undefined, cfgVer: (st.settings && st.settings.cfgVer) || 0, interval: (st.settings && st.settings.interval) || 30, corosFast: !!(st.settings && st.settings.corosFast), active: st.active || [], events: st.events || [] });
       }
       // Rute jalan (mobil) dari posisi tamu ke titik rute GPX terdekat, lewat openrouteservice di api.heigit.org (host api.openrouteservice.org sudah dimatikan 24 Nov 2026; kunci di secret ORS_KEY). Koordinat dibulatkan (~11 m) agar bisa di-cache; hasil disimpan 60 dtk.
       if (u.pathname === '/api/road') {

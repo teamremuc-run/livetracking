@@ -1,0 +1,38 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lt-mail-'));
+fs.copyFileSync(path.join(here, '..', 'worker.js'), path.join(tmp, 'worker.mjs'));
+const mod = await import(pathToFileURL(path.join(tmp, 'worker.mjs')).href);
+let fails = 0; const ok = (c, msg) => { if (!c) { fails++; console.log('  GAGAL: ' + msg); } else console.log('  ok: ' + msg); };
+const m = new Map();
+const storage = { get: async (k) => (m.has(k) ? structuredClone(m.get(k)) : undefined), put: async (k, v) => { m.set(k, structuredClone(v)); }, delete: async (k) => m.delete(k),
+  list: async ({ prefix }) => new Map([...m].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1))), setAlarm: async () => {}, deleteAlarm: async () => {}, getAlarm: async () => null };
+const store = new mod.Store({ storage, blockConcurrencyWhile: async (f) => f() }, {});
+const env = { INGEST_SECRET: 's', STORE: { idFromName: () => 'x', get: () => ({ fetch: (u, o) => store.fetch(new Request(u, o)) }) } };
+const post = async (b) => (await store.fetch(new Request('https://store/', { method: 'POST', body: JSON.stringify(b) }))).json();
+const on = async () => (await (await mod.default.fetch(new Request('https://x/api/script', { headers: { Authorization: 'Bearer s' } }), env)).json()).enabled;
+const start = async (name, extra) => (await post(Object.assign({ op: 'startEvent', name }, extra))).id;
+
+const a = await start('A');
+ok(await on() === true, 'menyala saat event berjalan');
+await post({ op: 'setSettings', emailScript: false });
+ok(await on() === false, 'tombol manual bisa mematikan');
+await post({ op: 'endEvent', eventId: a, id: a });
+const b = await start('B');
+ok(await on() === true, 'mati manual di event lama tidak terbawa ke event baru');
+await post({ op: 'endEvent', eventId: b, id: b });
+ok(await on() === false, 'mati bila tidak ada event');
+await post({ op: 'setSettings', emailScript: true });
+ok(await on() === true, 'tombol manual bisa menyalakan tanpa event');
+const c = await start('C');
+await post({ op: 'endEvent', eventId: c, id: c });
+ok(await on() === false, 'nyala manual tidak hidup lagi setelah event berikutnya selesai');
+await start('D');
+m.set('settings', Object.assign(m.get('settings') || {}, { emailOverride: { val: false, base: true } }));
+ok(await on() === true, 'pengaturan manual lama yang tersimpan diabaikan');
+m.set('evs', [{ id: 'g1', name: 'G', cat: 'G', status: 'scheduled', startAt: Date.now() + 45 * 60e3, grp: { id: 'g', name: 'G', wb: 60, wa: 30 } }]);
+ok(await on() === true, 'jendela kategori 60 menit dipakai juga oleh /api/script');
+process.exit(fails ? 1 : 0);

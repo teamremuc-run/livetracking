@@ -4,6 +4,11 @@ Catatan keputusan arsitektur (Architectural Decision Records) dan riwayat peruba
 
 ## 1. Riwayat Perubahan (Changelog)
 
+### Perbaikan saklar manual script email — 2026-12-23
+
+- Mati/nyala manual hanya berlaku selama daftar dan status event tidak berubah; tidak lagi terbawa ke event berikutnya.
+- `/api/script` kini memakai jendela "sebelum start" kategori (`wb`).
+
 ### Script email menyala 30 menit sebelum start — 2026-12-23
 
 - `EMAIL_LEAD_MIN` 120 → 30. Jendela "sebelum start" kategori (`wb`) yang lebih lama dari 30 menit tetap berlaku.
