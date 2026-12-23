@@ -4,6 +4,10 @@ Catatan keputusan arsitektur (Architectural Decision Records) dan riwayat peruba
 
 ## 1. Riwayat Perubahan (Changelog)
 
+### Script email menyala 30 menit sebelum start — 2026-12-23
+
+- `EMAIL_LEAD_MIN` 120 → 30. Jendela "sebelum start" kategori (`wb`) yang lebih lama dari 30 menit tetap berlaku.
+
 ### Pop-up Event lalu — 2026-12-10
 
 - Pemilih "Event lalu" dipindah dari menu samping ke pop-up sendiri (tombol 🗂 Event lalu di atas ☰ Menu, terlihat oleh semua penonton selama ada arsip). Tombol ⚙ Admin bergeser naik di atasnya. Keduanya tersembunyi saat menu terbuka, mode TV, dan saat memilih checkpoint.

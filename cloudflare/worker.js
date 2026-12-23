@@ -689,7 +689,7 @@ const kmOf = (x) => ((x.last && x.last[6] > 0 ? x.last[6] : x.cum) / 1000);
 // (EMAIL_LEAD_MIN menit sebelum start, atau jendela "sebelum start" kategori bila lebih lama). Pelari mengirim link LiveTrack
 // SEBELUM flag-off, saat kategori masih 'scheduled'; tanpa ini saklar mati dan email kategori yang belum mulai tidak pernah diterima.
 // Mati sendiri begitu semua event selesai atau start-nya masih jauh.
-const EMAIL_LEAD_MIN = 120;
+const EMAIL_LEAD_MIN = 30;
 const emailAuto = (list, now) => {
   const t = now || Date.now();
   return (list || []).some((e) => e && (e.status === 'running' ||

@@ -59,7 +59,8 @@ ok(!r.ev, 'di tengah dua start (120K & 80K sama jauh): tetap menunggu admin');
 r = classifyPending({ name: 'Budi', tags: [], receivedAt: new Date(T + 5 * 60e3).toISOString() }, evs, T + 6 * 3600e3);
 ok(r.ev && r.ev.cat === '50K', 'email diterima saat start 50K tetapi diproses 6 jam kemudian -> dipilah dari jam terima (50K)');
 // Saklar email otomatis: kategori terjadwal yang start-nya dekat harus ikut menyalakan script (email datang SEBELUM flag-off)
-ok(emailAuto([mk('50K', { startAt: Date.now() + 60 * 60e3 })]) === true, 'email otomatis ON 1 jam sebelum start kategori terjadwal');
+ok(emailAuto([mk('50K', { startAt: Date.now() + 29 * 60e3 })]) === true, 'email otomatis ON 29 menit sebelum start kategori terjadwal');
+ok(emailAuto([mk('50K', { startAt: Date.now() + 31 * 60e3 })]) === false, 'email otomatis masih OFF 31 menit sebelum start');
 ok(emailAuto([mk('50K', { startAt: Date.now() + 30 * 3600e3 })]) === false, 'email otomatis OFF bila start masih jauh (30 jam)');
 ok(emailAuto([mk('50K', { status: 'running' })]) === true && emailAuto([]) === false, 'ON saat berjalan, OFF bila tidak ada event');
 // Rute GPX membawa elevasi (elemen ke-3) untuk profil elevasi; titik tanpa elevasi tetap diterima
